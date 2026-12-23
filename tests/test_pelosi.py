@@ -184,16 +184,64 @@ class ParseReport(unittest.TestCase):
 
     def test_parse_cli(self):
         path = os.path.join(DIR, "ptr-20035143.txt")
-        code, out, _ = run(["parse", path, "--tickers", "BE", "--portfolio", "/nonexistent"])
+        code, out, _ = run(["parse", path, "--all", "--tickers", "BE", "--portfolio", "/nonexistent"])
         self.assertEqual(code, 0)
         self.assertIn("PTR 20035143, filed 2026-08-21", out)
-        code, out, _ = run(["parse", path, "--json"])
+        code, out, _ = run(["parse", path, "--json", "--all"])
         self.assertEqual(len(json.loads(out)["rows"]), 7)
 
     def test_dates(self):
         self.assertEqual(ptr.iso("8/21/2026"), "2026-08-21")
         self.assertEqual(ptr.iso("6/17/27"), "2027-06-17")
         self.assertIsNone(ptr.iso("13/45/2026"))
+
+
+class CryptoContext(unittest.TestCase):
+    """The crypto pack reads PTRs for crypto and Proxy Equity trades only (spec: Pelosi)."""
+    PATH = os.path.join(DIR, "ptr-20035190.txt")  # Rep. Cisneros, 66 rows, one Coinbase buy
+
+    def test_parse_keeps_only_crypto_and_proxy_equity_rows(self):
+        code, out, _ = run(["parse", self.PATH, "--json"])
+        self.assertEqual(code, 0)
+        rep = json.loads(out)
+        self.assertEqual([r["ticker"] for r in rep["rows"]], ["COIN"])
+        self.assertEqual(rep["rows"][0]["crypto"], "Proxy Equity")
+        self.assertEqual(rep["other_rows"], 65)
+
+    def test_lookalikes_are_not_crypto(self):
+        # BioCryst is a drug maker, and COMP here is Compass the broker, not the Compound token
+        code, out, _ = run(["parse", self.PATH])
+        self.assertNotIn("BCRX", out)
+        self.assertNotIn("COMP)", out)
+        self.assertIn("Coinbase Global, Inc. - Class A Common Stock (COIN)", out)
+        self.assertIn("65 other rows hidden", out)
+
+    def test_all_shows_every_row(self):
+        code, out, _ = run(["parse", self.PATH, "--json", "--all"])
+        self.assertEqual(len(json.loads(out)["rows"]), 66)
+
+    def test_a_ptr_with_no_crypto_says_so(self):
+        code, out, _ = run(["parse", os.path.join(DIR, "ptr-20035143.txt")])
+        self.assertEqual(code, 0)   # read fine; nothing crypto in it is an answer, not a failure
+        self.assertIn("No crypto or Proxy Equity trades in this PTR (7 other rows", out)
+
+    def test_crypto_named_in_the_asset_or_description(self):
+        rep = {"name": "Hon. Test", "district": "XX00", "status": "Member", "doc_id": "1",
+               "filed": "2026-09-01", "rows": [
+                   {"asset": "Bitcoin", "ticker": "BTC", "asset_type": "CT", "description": None},
+                   {"asset": "Grayscale Ethereum Trust", "ticker": None, "asset_type": "EF",
+                    "description": None},
+                   {"asset": "Fidelity Fund", "ticker": None, "asset_type": "MF",
+                    "description": "Holds spot cryptocurrency"},
+                   {"asset": "Ethernet Corp", "ticker": "ETHC", "asset_type": "ST", "description": None}]}
+        self.assertEqual([ptr.crypto_kind(r) for r in rep["rows"]],
+                         ["crypto", "crypto", "crypto", None])
+
+    def test_report_says_context_only(self):
+        _, out, _ = run(["parse", self.PATH])
+        self.assertIn("Context only", out)
+        self.assertIn("never a reason to trade a Pair", out)
+        self.assertIn("45 days", out)
 
 
 if __name__ == "__main__":

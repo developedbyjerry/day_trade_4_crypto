@@ -1,0 +1,116 @@
+{
+ "directory": {
+  "item": [
+   {
+    "last-modified": "2026-10-29 16:09:03",
+    "name": "0001679788-26-000121-index-headers.html",
+    "type": "text.gif",
+    "size": ""
+   },
+   {
+    "last-modified": "2026-10-29 16:09:03",
+    "name": "0001679788-26-000121-index.html",
+    "type": "text.gif",
+    "size": ""
+   },
+   {
+    "last-modified": "2026-10-29 16:09:03",
+    "name": "0001679788-26-000121.txt",
+    "type": "text.gif",
+    "size": ""
+   },
+   {
+    "last-modified": "2026-10-29 16:09:03",
+    "name": "0001679788-26-000121.zip",
+    "type": "compressed.gif",
+    "size": ""
+   },
+   {
+    "last-modified": "2026-10-29 16:09:03",
+    "name": "0001679788-26-000121-index.json",
+    "type": "text.gif",
+    "size": ""
+   },
+   {
+    "last-modified": "2026-10-29 16:09:03",
+    "name": "0001679788-26-000121-xbrl.zip",
+    "type": "compressed.gif",
+    "size": "31645"
+   },
+   {
+    "last-modified": "2026-10-29 16:09:03",
+    "name": "coin-20261029.htm",
+    "type": "text.gif",
+    "size": "30032"
+   },
+   {
+    "last-modified": "2026-10-29 16:09:03",
+    "name": "coin-20261029.xsd",
+    "type": "text.gif",
+    "size": "2052"
+   },
+   {
+    "last-modified": "2026-10-29 16:09:03",
+    "name": "coin-20261029_def.xml",
+    "type": "text.gif",
+    "size": "2862"
+   },
+   {
+    "last-modified": "2026-10-29 16:09:03",
+    "name": "coin-20261029_htm.xml",
+    "type": "text.gif",
+    "size": "2323"
+   },
+   {
+    "last-modified": "2026-10-29 16:09:03",
+    "name": "coin-20261029_lab.xml",
+    "type": "text.gif",
+    "size": "22798"
+   },
+   {
+    "last-modified": "2026-10-29 16:09:03",
+    "name": "coin-20261029_pre.xml",
+    "type": "text.gif",
+    "size": "13682"
+   },
+   {
+    "last-modified": "2026-10-29 16:09:03",
+    "name": "FilingSummary.xml",
+    "type": "text.gif",
+    "size": "1675"
+   },
+   {
+    "last-modified": "2026-10-29 16:09:03",
+    "name": "MetaLinks.json",
+    "type": "text.gif",
+    "size": "17994"
+   },
+   {
+    "last-modified": "2026-10-29 16:09:03",
+    "name": "q326earningsdeck_vsec.htm",
+    "type": "text.gif",
+    "size": "88816"
+   },
+   {
+    "last-modified": "2026-10-29 16:09:03",
+    "name": "R1.htm",
+    "type": "text.gif",
+    "size": "31008"
+   },
+   {
+    "last-modified": "2026-10-29 16:09:03",
+    "name": "report.css",
+    "type": "text.gif",
+    "size": "2767"
+   },
+   {
+    "last-modified": "2026-10-29 16:09:03",
+    "name": "Show.js",
+    "type": "text.gif",
+    "size": "1085"
+   }
+  ],
+  "name": "/Archives/edgar/data/1679788/000167978826000121",
+  "parent-dir": "/Archives/edgar/data/1679788"
+ }
+}

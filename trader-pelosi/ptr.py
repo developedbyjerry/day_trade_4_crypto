@@ -48,7 +48,7 @@ import zipfile
 INDEX_URL = "https://disclosures-clerk.house.gov/public_disc/financial-pdfs/%d%s.zip"
 PTR_URL = "https://disclosures-clerk.house.gov/public_disc/ptr-pdfs/%d/%s.pdf"
 FD_URL = "https://disclosures-clerk.house.gov/public_disc/financial-pdfs/%d/%s.pdf"
-UA = "day-trader-skill/2.0 (+https://github.com/Jakeschincariol/day-trader-skill)"
+UA = "day-trader-skill/3.0 (+https://github.com/developedbyjerry/day_trade_4_crypto)"
 FILING_TYPES = {
     "P": "Periodic Transaction Report", "O": "Annual report", "A": "Amendment",
     "C": "Candidate report", "X": "Extension", "T": "Termination report",
@@ -57,6 +57,13 @@ FILING_TYPES = {
 TXN_TYPES = {"P": "purchase", "S": "sale", "S (partial)": "partial sale", "E": "exchange"}
 OWNERS = {"SP": "spouse", "JT": "joint", "DC": "dependent child", "": "self"}
 LATE_DAYS = 45
+
+# --- shared: proxy-equities ---
+# US-listed stocks and spot ETFs whose price follows crypto: context for Spot trades, never traded
+PROXY_EQUITIES = ("COIN", "MSTR", "MARA", "RIOT", "HOOD", "IBIT", "FBTC", "ETHA")
+# --- end shared: proxy-equities ---
+CRYPTO_WORDS = re.compile(r"\b(bitcoin|ethereum|ether|solana|cardano|xrp|crypto|cryptocurrency|"
+                          r"cryptocurrencies|crypto-assets?|digital assets?)\b", re.I)
 
 
 class PtrError(Exception):
@@ -358,6 +365,30 @@ def watchlist(args):
     return tickers
 
 
+def crypto_kind(row):
+    """'Proxy Equity', 'crypto' or None. A ticker alone never makes a row crypto: on a PTR,
+    COMP is Compass the broker, not Compound."""
+    if row.get("ticker") in PROXY_EQUITIES:
+        return "Proxy Equity"
+    if row.get("asset_type") == "CT":
+        return "crypto"
+    if CRYPTO_WORDS.search("%s %s" % (row.get("asset") or "", row.get("description") or "")):
+        return "crypto"
+    return None
+
+
+def crypto_only(report):
+    """The report with only its crypto and Proxy Equity rows, and a count of the rest."""
+    keep = []
+    for r in report["rows"]:
+        kind = crypto_kind(r)
+        if kind:
+            keep.append(dict(r, crypto=kind))
+    out = dict(report, rows=keep)
+    out["other_rows"] = len(report["rows"]) - len(keep)
+    return out
+
+
 def describe(row):
     bits = ["%s %s" % (row["owner_name"], row["type_name"])]
     what = row["asset"]
@@ -386,15 +417,23 @@ def render_report(report, watch=()):
     out = ["%s (%s), %s. PTR %s, filed %s." % (
         report.get("name") or "?", report.get("district") or "?", report.get("status") or "?",
         report.get("doc_id") or "?", report.get("filed") or "?")]
+    hidden = report.get("other_rows")
     for r in report["rows"]:
         flag = "  <- %s is on your list" % r["ticker"] if r.get("ticker") in watch else ""
         out.append("  - %s%s" % (describe(r), flag))
         if r.get("description") and not r.get("option") and not r.get("shares"):
             out.append("      %s" % r["description"])
-    if not report["rows"]:
+    if not report["rows"] and hidden:
+        out.append("  No crypto or Proxy Equity trades in this PTR (%d other rows; --all shows them)."
+                   % hidden)
+    elif not report["rows"]:
         out.append("  no transaction rows found: read the PDF directly")
+    elif hidden:
+        out.append("  %d other rows hidden: not crypto or a Proxy Equity (--all shows them)." % hidden)
     out.append("Public disclosure under the STOCK Act, filed up to 45 days after the trade. "
                "Amounts are ranges. Not inside information.")
+    out.append("Context only: political and institutional context, never a reason to trade a Pair. "
+               "Not financial advice.")
     return "\n".join(out) + "\n"
 
 
@@ -407,6 +446,20 @@ def render_index(rows):
 
 
 # ---------------------------------------------------------------- CLI
+
+def _all_flag(p):
+    p.add_argument("--all", action="store_true", help="every row, not only crypto and Proxy Equities")
+
+
+def _shown(report, args):
+    """What the user asked to see: crypto and Proxy Equity rows, or every row with --all."""
+    return report if report is None or args.all else crypto_only(report)
+
+
+def _parsed(report):
+    """0 when the PTR had transaction rows (even if none are crypto), 1 when none were read."""
+    return 0 if report["rows"] or report.get("other_rows") else 1
+
 
 def _parser():
     ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
@@ -435,6 +488,7 @@ def _parser():
                    help="also download and read each new PTR (needs pdftotext)")
     p.add_argument("--pdf-dir", default="trader/state/ptr-pdfs")
     p.add_argument("--tickers", nargs="*", help="flag trades in these tickers")
+    _all_flag(p)
     p.add_argument("--portfolio", default="trader/portfolio.json")
 
     p = sub.add_parser("fetch", help="download one PTR PDF and read it")
@@ -443,6 +497,7 @@ def _parser():
     p.add_argument("--filed", help="filing date YYYY-MM-DD if known")
     p.add_argument("--pdf-dir", default="trader/state/ptr-pdfs")
     p.add_argument("--tickers", nargs="*")
+    _all_flag(p)
     p.add_argument("--portfolio", default="trader/portfolio.json")
     p.add_argument("--json", action="store_true")
 
@@ -450,6 +505,7 @@ def _parser():
     p.add_argument("text_file")
     p.add_argument("--filed", help="filing date YYYY-MM-DD (else read from the signature)")
     p.add_argument("--tickers", nargs="*")
+    _all_flag(p)
     p.add_argument("--portfolio", default="trader/portfolio.json")
     p.add_argument("--json", action="store_true")
     return ap
@@ -489,11 +545,12 @@ def _run(args):
     if args.cmd == "parse":
         with open(args.text_file, encoding="utf-8", errors="replace") as fh:
             report = parse_ptr_text(fh.read(), filed=args.filed)
+        report = _shown(report, args)
         if args.json:
             print(json.dumps(report, indent=2))
         else:
             sys.stdout.write(render_report(report, watchlist(args)))
-        return 0 if report["rows"] else 1
+        return _parsed(report)
 
     if args.cmd == "fetch":
         path, report = _fetch_and_read(args.doc_id, args.year, args.pdf_dir, args.filed)
@@ -501,11 +558,12 @@ def _run(args):
             print("Saved %s. pdftotext is not installed, so read the PDF directly "
                   "(Claude can open it), or install poppler (brew install poppler)." % path)
             return 0
+        report = _shown(report, args)
         if args.json:
             print(json.dumps(report, indent=2))
         else:
             sys.stdout.write(render_report(report, watchlist(args)))
-        return 0 if report["rows"] else 1
+        return _parsed(report)
 
     rows = load_index(args.year, args.offline)
     if args.cmd == "new" and not args.offline:
@@ -538,6 +596,7 @@ def _run(args):
             if r["type"] != "P":
                 continue
             path, report = _fetch_and_read(r["doc_id"], r["year"], args.pdf_dir, r["filed"])
+            report = _shown(report, args)
             reports.append({"filing": r, "pdf": path, "report": report})
     if args.json:
         print(json.dumps({"new": fresh, "reports": reports}, indent=2))

@@ -1,0 +1,559 @@
+               P                            T                                                    Filing ID #20035190
+
+                                                                      R
+
+            Clerk of the House of Representatives · Legislative Resource Center · B81 Cannon Building · Washington, DC 20515
+
+F        I
+
+Name:       Hon. Gilbert Cisneros
+
+Status:     Member
+
+State/District: CA31
+
+T
+
+ID       Owner Asset                           Transaction Date       Notification Amount                      Cap.
+                                               Type                   Date                                     Gains >
+                                                                                                               $200?
+
+            Accenture plc Class A Ordinary Shares P                   07/17/2026 08/14/2026  $1,001 - $15,000
+            (ACN) [ST]
+
+            F         S  : New
+
+            S            O : 150 Main Street Trust > Bank of America
+
+            Adobe Inc. - Common Stock (ADBE)   S (partial)            07/24/2026 08/14/2026  $1,001 - $15,000
+            [ST]
+
+            F         S  : New
+
+            S            O : 150 Main Street Trust > Bank of America
+
+            Advanced Micro Devices, Inc. (AMD) P                      07/17/2026 08/14/2026  $1,001 - $15,000
+            [ST]
+
+            F         S  : New
+
+            S            O : 150 Main Street Trust > Bank of America
+
+            AeroVironment, Inc. - Common Stock S                      07/02/2026 08/14/2026  $1,001 - $15,000
+            (AVAV) [ST]
+
+            F         S  : New
+
+            S            O : 150 Main Street Trust > Bank of America
+
+            Alibaba Group Holding Limited      S                      07/24/2026 08/14/2026  $100,001 -
+                                                                                             $250,000
+            American Depositary Shares each
+
+            representing eight Ordinary share
+
+            (BABA) [ST]
+
+            F         S  : New
+
+            S            O : 150 Main Street Trust > Bank of America
+
+            Alkermes plc - Ordinary Shares     P                      07/30/2026 08/14/2026  $15,001 -
+                                                                                             $50,000
+            (ALKS) [ST]
+
+            F         S  : New
+ID  Owner Asset                       Transaction Date           Notification Amount                      Cap.
+                                      Type                       Date                                     Gains >
+                                                                                                          $200?
+
+    S               O : 150 Main Street Trust > Bank of America
+
+    Ameris Bancorp - Common Stock     P                          07/10/2026 08/14/2026  $1,001 - $15,000
+
+    (ABCB) [ST]
+
+    F            S  : New
+
+    S               O : 150 Main Street Trust > Bank of America
+
+    Applovin Corporation - Class A    P                          07/17/2026 08/14/2026  $1,001 - $15,000
+
+    Common Stock (APP) [ST]
+
+    F            S  : New
+
+    S               O : 150 Main Street Trust > Bank of America
+
+    Artivion, Inc. Common Stock (AORT) P                         07/16/2026 08/14/2026  $1,001 - $15,000
+    [ST]
+
+    F            S  : New
+
+    S               O : 150 Main Street Trust > Bank of America
+
+    Balchem Corporation - Common      P                          07/10/2026 08/14/2026  $1,001 - $15,000
+
+    Stock (BCPC) [ST]
+
+    F            S  : New
+
+    S               O : 150 Main Street Trust > Bank of America
+
+    BioCryst Pharmaceuticals, Inc. -  P                          07/10/2026 08/14/2026  $1,001 - $15,000
+
+    Common Stock (BCRX) [ST]
+
+    F            S  : New
+
+    S               O : 150 Main Street Trust > Bank of America
+
+    Coinbase Global, Inc. - Class A   P                          07/17/2026 08/14/2026  $1,001 - $15,000
+
+    Common Stock (COIN) [ST]
+
+    F            S  : New
+
+    S               O : 150 Main Street Trust > Bank of America
+
+    Comcast Corporation - Class A     S                          07/17/2026 08/14/2026  $1,001 - $15,000
+
+    Common Stock (CMCSA) [ST]
+
+    F            S  : New
+
+    S               O : 150 Main Street Trust > Bank of America
+
+    Compass, Inc. Class A Common Stock P                         07/16/2026 08/14/2026  $1,001 - $15,000
+    (COMP) [ST]
+
+    F            S  : New
+
+    S               O : 150 Main Street Trust > Bank of America
+
+    Constellation Brands, Inc. Common S                          07/17/2026 08/14/2026 $1,001 - $15,000
+    Stock (STZ) [ST]
+
+    F            S  : New
+ID  Owner Asset                          Transaction Date        Notification Amount                      Cap.
+                                         Type                    Date                                     Gains >
+                                                                                                          $200?
+
+    S               O : 150 Main Street Trust > Bank of America
+
+    Credo Technology Group Holding Ltd S                         07/02/2026 08/14/2026  $1,001 - $15,000
+    - Ordinary Shares (CRDO) [ST]
+
+    F            S  : New
+
+    S               O : 150 Main Street Trust > Bank of America
+
+    Crinetics Pharmaceuticals, Inc. -    S                       07/30/2026 08/14/2026  $15,001 -
+                                                                                        $50,000
+    Common Stock (CRNX) [ST]
+
+    F            S  : New
+
+    S               O : 150 Main Street Trust > Bank of America
+
+    CrowdStrike Holdings, Inc. - Class A P                       07/17/2026 08/14/2026  $1,001 - $15,000
+    Common Stock (CRWD) [ST]
+
+    F            S  : New
+
+    S               O : 150 Main Street Trust > Bank of America
+
+    CSW Industrials, Inc. Common Stock P                         07/16/2026 08/14/2026  $1,001 - $15,000
+    (CSW) [ST]
+
+    F            S  : New
+
+    S               O : 150 Main Street Trust > Bank of America
+
+    Ducommun Incorporated Common P                               07/10/2026 08/14/2026  $1,001 - $15,000
+    Stock (DCO) [ST]
+
+    F            S  : New
+
+    S               O : 150 Main Street Trust > Bank of America
+
+    DuPont de Nemours, Inc. Common S                             07/17/2026 08/14/2026  $1,001 - $15,000
+    Stock (DD) [ST]
+
+    F            S  : New
+
+    S               O : 150 Main Street Trust > Bank of America
+
+    Electronic Arts Inc. - Common Stock  S (partial)             07/17/2026 08/14/2026  $1,001 - $15,000
+    (EA) [ST]
+
+    F            S  : New
+
+    S               O : 150 Main Street Trust > Bank of America
+
+    Enerpac Tool Group Corp. Common P                            07/10/2026 08/14/2026  $1,001 - $15,000
+    Stock (EPAC) [ST]
+
+    F            S  : New
+
+    S               O : 150 Main Street Trust > Bank of America
+
+    Enerpac Tool Group Corp. Common P                            07/16/2026 08/14/2026 $1,001 - $15,000
+    Stock (EPAC) [ST]
+
+    F            S  : New
+ID  Owner Asset                        Transaction Date          Notification Amount                      Cap.
+                                       Type                      Date                                     Gains >
+                                                                                                          $200?
+
+    S               O : 150 Main Street Trust > Bank of America
+
+    Fabrinet Ordinary Shares (FN) [ST] S                         07/16/2026 08/14/2026  $15,001 -
+                                                                                        $50,000
+
+    F            S  : New
+
+    S               O : 150 Main Street Trust > Bank of America
+
+    FedEx Corporation Common Stock S                             07/21/2026 08/14/2026  $1,001 - $15,000
+    (FDX) [ST]
+
+    F            S  : New
+
+    S               O : 150 Main Street Trust > Bank of America
+
+    Ferguson Enterprises Inc. Common P                           07/16/2026 08/14/2026  $1,001 - $15,000
+    Stock (FERG) [ST]
+
+    F            S  : New
+
+    S               O : 150 Main Street Trust > Bank of America
+
+    Glacier Bancorp, Inc. (GBCI) [ST]  P                         07/21/2026 08/14/2026  $1,001 - $15,000
+
+    F            S  : New
+
+    S               O : 150 Main Street Trust > Bank of America
+
+    HealthEquity, Inc. - Common Stock P                          07/10/2026 08/14/2026  $1,001 - $15,000
+    (HQY) [ST]
+
+    F            S  : New
+
+    S               O : 150 Main Street Trust > Bank of America
+
+    Horace Mann Educators Corporation P                          07/10/2026 08/14/2026  $1,001 - $15,000
+    Common Stock (HMN) [ST]
+
+    F            S  : New
+
+    S               O : 150 Main Street Trust > Bank of America
+
+    Houlihan Lokey, Inc. Class A Common P                        07/16/2026 08/14/2026  $1,001 - $15,000
+    Stock (HLI) [ST]
+
+    F            S  : New
+
+    S               O : 150 Main Street Trust > Bank of America
+
+    Independence Realty Trust, Inc.    P                         07/10/2026 08/14/2026  $1,001 - $15,000
+
+    Common Stock (IRT) [ST]
+
+    F            S  : New
+
+    S               O : 150 Main Street Trust > Bank of America
+
+    International Business Machines    S                         07/17/2026 08/14/2026 $1,001 - $15,000
+
+    Corporation Common Stock (IBM)
+
+    [ST]
+
+    F            S  : New
+ID  Owner Asset                      Transaction Date                 Notification Amount                 Cap.
+                                     Type                             Date                                Gains >
+                                                                                                          $200?
+
+    S               O : 150 Main Street Trust > Bank of America
+
+    Kenvue Inc. Common Stock (KVUE)  S (partial)                 07/17/2026 08/14/2026  $1,001 - $15,000
+    [ST]
+
+    F            S  : New
+
+    S               O : 150 Main Street Trust > Bank of America
+
+    Lamar Advertising Company - Class A S (partial)              07/16/2026 08/14/2026  $1,001 - $15,000
+    Common Stock (LAMR) [ST]
+
+    F            S  : New
+
+    S               O : 150 Main Street Trust > Bank of America
+
+    Lumentum Holdings Inc. - Common S                            07/17/2026 08/14/2026  $1,001 - $15,000
+    Stock (LITE) [ST]
+
+    F            S  : New
+
+    S               O : 150 Main Street Trust > Bank of America
+
+    MACOM Technology Solutions       S (partial)                 07/16/2026 08/14/2026  $1,001 - $15,000
+    Holdings, Inc. - Common Stock
+    (MTSI) [ST]
+
+    F            S  : New
+
+    S               O : 150 Main Street Trust > Bank of America
+
+    Marvell Technology, Inc. - Common P                          07/17/2026 08/14/2026  $1,001 - $15,000
+    Stock (MRVL) [ST]
+
+    F            S  : New
+
+    S               O : 150 Main Street Trust > Bank of America
+
+    Mesabi Trust Common Stock (MSB) P                            07/31/2026 08/14/2026  $15,001 -
+    [ST]                                                                                $50,000
+
+    F            S  : New
+
+    S               O : 150 Main Street Trust > Wells Fargo Advisors
+
+    Microsoft Corporation - Common   P                           07/17/2026 08/14/2026  $15,001 -
+                                                                                        $50,000
+    Stock (MSFT) [ST]
+
+    F            S  : New
+
+    S               O : 150 Main Street Trust > Bank of America
+
+    Minerals Technologies Inc. Common P                          07/10/2026 08/14/2026  $1,001 - $15,000
+    Stock (MTX) [ST]
+
+    F            S  : New
+
+    S               O : 150 Main Street Trust > Bank of America
+
+    National Health Investors, Inc.  P                           07/10/2026 08/14/2026 $1,001 - $15,000
+
+    Common Stock (NHI) [ST]
+ID  Owner Asset                           Transaction Date            Notification Amount                            Cap.
+                                          Type                        Date                                           Gains >
+                                                                                                                     $200?
+
+    F            S  : New
+
+    S               O : 150 Main Street Trust > Bank of America
+
+    National Storage Affiliates Trust     E                      07/23/2026 08/14/2026  $15,001 -
+                                                                                        $50,000
+    Common Shares of Beneficial Interest
+
+    (NSA) [ST]
+
+    F            S  : New
+
+    S               O : 150 Main Street Trust > Wells Fargo Advisors
+
+    D               : Exchange of National Storage Affiliates (NSA) for Public Storage (PSA) following acquisition.
+
+    NVIDIA Corporation - Common Stock P                          07/17/2026 08/14/2026  $1,001 - $15,000
+    (NVDA) [ST]
+
+    F            S  : New
+
+    S               O : 150 Main Street Trust > Bank of America
+
+    Palantir Technologies Inc. - Class A P                       07/17/2026 08/14/2026  $1,001 - $15,000
+    Common Stock (PLTR) [ST]
+
+    F            S  : New
+
+    S               O : 150 Main Street Trust > Bank of America
+
+    Paramount Skydance Corporation - S                           07/17/2026 08/14/2026  $1,001 - $15,000
+    Class B Common Stock (PSKY) [ST]
+
+    F            S  : New
+
+    S               O : 150 Main Street Trust > Bank of America
+
+    Praxis Precision Medicines, Inc. -    P                      07/30/2026 08/14/2026  $1,001 - $15,000
+
+    Common Stock (PRAX) [ST]
+
+    F            S  : New
+
+    S               O : 150 Main Street Trust > Bank of America
+
+    Progressive Corporation (PGR) [ST] S (partial)               07/17/2026 08/14/2026  $1,001 - $15,000
+
+    F            S  : New
+
+    S               O : 150 Main Street Trust > Bank of America
+
+    RBC Bearings Incorporated Common S (partial)                 07/16/2026 08/14/2026  $1,001 - $15,000
+    Stock (RBC) [ST]
+
+    F            S  : New
+
+    S               O : 150 Main Street Trust > Bank of America
+
+    SailPoint, Inc. - Common Stock (SAIL) P                      07/21/2026 08/14/2026  $1,001 - $15,000
+    [ST]
+
+    F            S  : New
+
+    S               O : 150 Main Street Trust > Bank of America
+
+    Semtech Corporation - Common Stock S (partial)               07/21/2026 08/14/2026 $1,001 - $15,000
+ID  Owner Asset                     Transaction Date             Notification Amount                      Cap.
+                                    Type                         Date                                     Gains >
+                                                                                                          $200?
+
+    (SMTC) [ST]
+
+    F            S  : New
+
+    S               O : 150 Main Street Trust > Bank of America
+
+    Semtech Corporation - Common Stock S (partial)               07/16/2026 08/14/2026  $1,001 - $15,000
+    (SMTC) [ST]
+
+    F            S  : New
+
+    S               O : 150 Main Street Trust > Bank of America
+
+    Skyward Specialty Insurance Group, P                         07/16/2026 08/14/2026  $1,001 - $15,000
+    Inc. - Common Stock (SKWD) [ST]
+
+    F            S  : New
+
+    S               O : 150 Main Street Trust > Bank of America
+
+    Skyward Specialty Insurance Group, P                         07/10/2026 08/14/2026  $1,001 - $15,000
+    Inc. - Common Stock (SKWD) [ST]
+
+    F            S  : New
+
+    S               O : 150 Main Street Trust > Bank of America
+
+    Sprouts Farmers Market, Inc. -  P                            07/16/2026 08/14/2026  $15,001 -
+                                                                                        $50,000
+    Common Stock (SFM) [ST]
+
+    F            S  : New
+
+    S               O : 150 Main Street Trust > Bank of America
+
+    SPX Technologies, Inc. Common   S (partial)                  07/16/2026 08/14/2026  $1,001 - $15,000
+    Stock (SPXC) [ST]
+
+    F            S  : New
+
+    S               O : 150 Main Street Trust > Bank of America
+
+    Stifel Financial Corporation Common P                        07/10/2026 08/14/2026  $1,001 - $15,000
+    Stock (SF) [ST]
+
+    F            S  : New
+
+    S               O : 150 Main Street Trust > Bank of America
+
+    The Trade Desk, Inc. - Class A  P                            07/17/2026 08/14/2026  $1,001 - $15,000
+
+    Common Stock (TTD) [ST]
+
+    F            S  : New
+
+    S               O : 150 Main Street Trust > Bank of America
+
+    The Vita Coco Company, Inc. -   P                            07/10/2026 08/14/2026  $1,001 - $15,000
+
+    Common Stock (COCO) [ST]
+
+    F            S  : New
+
+    S               O : 150 Main Street Trust > Bank of America
+
+    U.S. Physical Therapy, Inc. Common P                         07/16/2026 08/14/2026 $1,001 - $15,000
+ID     Owner Asset                                            Transaction Date  Notification Amount                      Cap.
+                                                              Type              Date                                     Gains >
+                                                                                                                         $200?
+
+             Stock (USPH) [ST]
+
+             F             S  : New
+
+             S                O : 150 Main Street Trust > Bank of America
+
+             Uber Technologies, Inc. Common                   S (partial)  07/17/2026 08/14/2026  $1,001 - $15,000
+             Stock (UBER) [ST]
+
+             F             S  : New
+
+             S                O : 150 Main Street Trust > Bank of America
+
+             Vaxcyte, Inc. - Common Stock (PCVX) P                         07/16/2026 08/14/2026  $1,001 - $15,000
+             [ST]
+
+             F             S  : New
+
+             S                O : 150 Main Street Trust > Bank of America
+
+             Verizon Communications Inc.                      S (partial)  07/17/2026 08/14/2026  $1,001 - $15,000
+             Common Stock (VZ) [ST]
+
+             F             S  : New
+
+             S                O : 150 Main Street Trust > Bank of America
+
+             Viavi Solutions Inc. - Common Stock              S (partial)  07/21/2026 08/14/2026  $1,001 - $15,000
+             (VIAV) [ST]
+
+             F             S  : New
+
+             S                O : 150 Main Street Trust > Bank of America
+
+             Western Digital Corporation -                    P            07/17/2026 08/14/2026  $1,001 - $15,000
+
+             Common Stock (WDC) [ST]
+
+             F             S  : New
+
+             S                O : 150 Main Street Trust > Bank of America
+
+             Zoetis Inc. Class A Common Stock                 S (partial)  07/17/2026 08/14/2026  $1,001 - $15,000
+             (ZTS) [ST]
+
+             F             S  : New
+
+             S                O : 150 Main Street Trust > Bank of America
+
+             D                : Value after sale is <$1,000.
+
+* For the complete list of asset type abbreviations, please visit https://fd.house.gov/reference/asset-type-codes.aspx.
+
+I            V                D
+
+    150 Main Street Trust
+
+    150 Main Street Trust  Bank of America
+
+    L  : US
+
+    150 Main Street Trust  Wells Fargo Advisors
+
+    L  : US
+I  P       O
+
+   Yes No
+
+C             S
+
+     I CERTIFY that the statements I have made on the attached Periodic Transaction Report are true, complete, and correct to the best of
+my knowledge and belief. Further, I CERTIFY that I have disclosed all transactions as required by the STOCK Act.
+
+Digitally Signed: Hon. Gilbert Cisneros , 09/04/2026
+

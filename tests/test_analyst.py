@@ -159,5 +159,46 @@ class Cli(unittest.TestCase):
                          ["RevenueFromContractWithCustomerExcludingAssessedTax"])
 
 
+class ProxyEquities(unittest.TestCase):
+    """Proxy Equities are context for Spot trades (spec: Analyst)."""
+    UA = ["--user-agent", "Test Runner test@example.org"]
+
+    def test_operating_company_coinbase(self):
+        r = facts.analyse(companyfacts("0001679788"), quarters=4)
+        q = r["rows"][0]
+        self.assertEqual((q["end"], q["fiscal"]), ("2026-09-30", "Q3 2026"))
+        self.assertEqual(q["revenue"], 1215582000)     # 10-Q, Revenues
+        self.assertEqual(q["net_income"], 718697000)
+        self.assertEqual(q["eps_diluted"], 2.51)
+        self.assertEqual(r["kind"], "company")
+
+    def test_coinbase_cli_names_it_a_proxy_equity_and_finds_the_release(self):
+        code, out, _ = run(["COIN", "--offline", DIR, "--quarters", "4"] + self.UA)
+        self.assertEqual(code, 0)
+        self.assertIn("Coinbase Global, Inc. (COIN)", out)
+        self.assertIn("q326earningsdeck_vsec.htm", out)
+        self.assertIn("Proxy Equity: context for Spot trades", out)
+
+    def test_spot_etf_trust_shows_what_exists_without_failing(self):
+        r = facts.analyse(companyfacts("0001980994"), quarters=4)
+        self.assertEqual(r["kind"], "trust")
+        self.assertTrue(all(q["revenue"] is None and q["eps_diluted"] is None for q in r["rows"]))
+        self.assertEqual(r["rows"][0]["net_income"], 18519927257)   # 10-Q, NetIncomeLoss
+        code, out, err = run(["IBIT", "--offline", DIR, "--quarters", "4"] + self.UA)
+        self.assertEqual(code, 0, err)
+        self.assertIn("iShares Bitcoin Trust ETF (IBIT)", out)
+        self.assertIn("spot ETF trust", out)
+        self.assertIn("change in the value of the coins it holds", out)
+        self.assertNotIn("What changed", out)   # growth rates on coin price moves would mislead
+        self.assertIn("Latest 10-Q: period 2026-09-30", out)
+
+    def test_a_company_whose_revenue_concept_we_miss_is_still_a_company(self):
+        cf = companyfacts("0001679788")
+        gaap = cf["facts"]["us-gaap"]
+        gaap["SomeOtherRevenueConcept"] = gaap.pop("Revenues")
+        gaap["EarningsPerShareDilutedAlt"] = gaap.pop("EarningsPerShareDiluted")
+        self.assertEqual(facts.analyse(cf, quarters=4)["kind"], "company")
+
+
 if __name__ == "__main__":
     unittest.main()
