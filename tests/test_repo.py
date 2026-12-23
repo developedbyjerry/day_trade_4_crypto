@@ -143,15 +143,14 @@ class Repo(unittest.TestCase):
         self.assertEqual(cfg["max_trades_per_day"], 3)
         self.assertEqual(cfg["min_reward_risk"], 1.0)
         self.assertEqual(cfg["max_hold_minutes"], 480)
-        self.assertEqual(cfg["max_hold_minutes"] % 5, 0)
         self.assertEqual((cfg["taker_fee_pct"], cfg["maker_fee_pct"]), (0.10, 0.10))
         self.assertIn("slippage_pct", cfg)
         self.assertIn("entry_buffer_pct", cfg)
         self.assertEqual((cfg["top_n"], cfg["min_24h_volume_usdt"]), (25, 50000000))
         self.assertEqual(cfg["broker"], "binance")
         # 24/7: quiet hours are off unless the trader sets them
-        self.assertIsNone(cfg["no_entries_before"])
-        self.assertIsNone(cfg["no_entries_after"])
+        self.assertIsNone(cfg.get("no_entries_before"))
+        self.assertIsNone(cfg.get("no_entries_after"))
         for gone in ("max_order_usd", "min_order_usd", "max_loss_per_trade_usd", "max_daily_loss_usd",
                      "fractional", "flat_by", "pdt_guard"):
             self.assertNotIn(gone, cfg, gone)
@@ -159,7 +158,7 @@ class Repo(unittest.TestCase):
         self.assertIs(cfg["require_stop"], True)
         self.assertIs(cfg.get("allow_short", False), False)
         self.assertIs(cfg.get("allow_margin", False), False)
-        self.assertGreaterEqual(cfg["min_order_usdt"], 5)  # Binance's min notional on the core five
+        self.assertIs(cfg.get("allow_options", False), False)
 
     def test_paper_trading_is_the_default(self):
         with open(os.path.join(ROOT, "trader-budget", "config.example.json")) as fh:

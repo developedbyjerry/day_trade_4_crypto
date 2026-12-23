@@ -9,7 +9,7 @@
 > vocabulary in `GLOSSARY.md`, the decisions in `docs/adr/`.
 >
 > **Trading US stocks?** The equities version is kept on the `equities-v2` tag
-> and branch.
+> (and the `equities` branch, named apart so git refs stay unambiguous).
 
 Free, MIT, no signup, no API key. The tools are plain Python that read free
 public data: Yahoo Finance charts, Nasdaq Trader's symbol lists, SEC EDGAR
@@ -69,9 +69,9 @@ or in the `SEC_USER_AGENT` environment variable.
 ## Network
 
 The crypto tools read Binance's public market data at `data-api.binance.vision`
-(no key). Some internet providers block exchange names at the DNS level: the
-tools then stop with one line saying the host can't be resolved. Fix it once,
-outside the tools:
+(no key). Some internet providers block exchange names at the DNS level, so
+the tools cannot reach Binance (as each skill's crypto version lands, it stops
+with one line saying the host can't be resolved). Fix it once, outside the tools:
 
 - **Recommended: change your DNS to 1.1.1.1.** On Windows, in an administrator
   PowerShell (use your adapter's name from `Get-NetAdapter`):

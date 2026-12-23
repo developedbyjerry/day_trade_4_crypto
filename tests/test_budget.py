@@ -5,11 +5,11 @@ import tempfile
 import unittest
 from contextlib import redirect_stdout, redirect_stderr
 
-from _load import load, ROOT, FIX
+from _load import load, ROOT, FIX, EQUITIES_CFG
 
 size = load("trader-budget", "size")
 
-CFG = os.path.join(FIX, "trader-budget", "config-equities.json")  # the equities-era config, until each skill's crypto slice lands
+CFG = EQUITIES_CFG
 PLAN = os.path.join(FIX, "trader-budget", "plan-tsla.json")
 TARGETS = os.path.join(ROOT, "trader-budget", "targets.example.json")
 TOP5 = os.path.join(FIX, "trader-budget", "berkshire-q2-2026-top5.json")
