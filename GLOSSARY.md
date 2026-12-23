@@ -22,6 +22,10 @@ _Avoid_: cash market, 1x (on its own)
 A Coin priced in USDT on the venue, written without a separator (`BTCUSDT`). Orders, bars and precision are all per Pair.
 _Avoid_: symbol (in prose), market, BTC/USD
 
+**Bar**:
+The open, high, low, close and volume of one Pair over 5 minutes (or over one Trading Day, for daily setups), named by its open time, which also gives its Trading Day and time-of-day slot. A bar exists for the pack only once it has closed: the one still forming is never read, and a gap in the data is never filled.
+_Avoid_: candle, kline (except for Binance's raw rows)
+
 **Opening Range**:
 The high and low of the first 15 minutes after the New York stock-market open, 09:30 to 09:45 New York time, whichever UTC hour that falls on. It exists only on New York weekdays (Monday to Friday, New York time).
 _Avoid_: daily open, first candle

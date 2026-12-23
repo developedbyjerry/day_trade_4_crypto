@@ -1,6 +1,6 @@
 # Spec: crypto day-trader re-platforming
 
-Status: agreed 2026-12-23. Source intent: [intent.md](intent.md). Vocabulary: [GLOSSARY.md](../GLOSSARY.md). Decisions with lasting trade-offs: [ADR 0001](../docs/adr/0001-shared-code-is-copied-per-skill.md), [ADR 0002](../docs/adr/0002-spot-long-only-no-perps.md), [ADR 0003](../docs/adr/0003-binance-opoco-via-official-mcp.md), [ADR 0004](../docs/adr/0004-decimal-numbers-and-decimal-strings.md), [ADR 0005](../docs/adr/0005-moments-are-utc-milliseconds.md).
+Status: agreed 2026-12-23. Source intent: [intent.md](intent.md). Vocabulary: [GLOSSARY.md](../GLOSSARY.md). Decisions with lasting trade-offs: [ADR 0001](../docs/adr/0001-shared-code-is-copied-per-skill.md), [ADR 0002](../docs/adr/0002-spot-long-only-no-perps.md), [ADR 0003](../docs/adr/0003-binance-opoco-via-official-mcp.md), [ADR 0004](../docs/adr/0004-decimal-numbers-and-decimal-strings.md), [ADR 0005](../docs/adr/0005-moments-are-utc-milliseconds.md), [ADR 0006](../docs/adr/0006-a-bar-is-closed-by-time-and-never-invented.md).
 
 Capitalised terms (Trading Day, Pair, Net Risk, Order List, and so on) are used exactly as `GLOSSARY.md` defines them.
 
@@ -30,14 +30,14 @@ A crypto trader runs the full 11-skill workflow on Binance USDT Spot Pairs (BTCU
 Decided in issue #21. Vocabulary: **Shared Block** and **BlockError** in `GLOSSARY.md`.
 
 - **Markers**: `# --- shared: <name> ---` and `# --- end shared: <name> ---`, at column 0, around top-level code only. Blocks never nest, and a file carries each block at most once.
-- **Names**: kebab-case, named for what the block is, not for which skill uses it. Planned set: `clock`, `market-data`, `precision`, `dns`, `fingerprint`, `net-risk`, `fill-rules`, `errors`, plus the existing `proxy-equities`. An interface ticket may rename its block when it settles the interface.
+- **Names**: kebab-case, named for what the block is, not for which skill uses it. Planned set: `clock`, `market-data`, `closed-bars`, `precision`, `dns`, `fingerprint`, `net-risk`, `fill-rules`, `errors`, plus the existing `proxy-equities`. An interface ticket may rename its block when it settles the interface.
 - **Self-contained**: a block puts the standard-library imports it needs at its own top. It may use another block (`market-data` uses `dns` and `errors`), and every script that carries it then carries that block too.
 - **Error rule**: a block never prints, never calls `sys.exit`, and never reads arguments or config. It takes parameters, returns values and raises only `BlockError`, defined in the `errors` block (`class BlockError(Exception)`). Every script that carries a block that can raise also carries `errors`. Each script's `main()` catches `(<its own error>, BlockError)` and prints the message as one plain line, with a non-zero exit (the blocked-lookup line under Market data is one). Nothing in a block names a script's own error class, so the copies stay byte-identical.
 - **Identity test** (`tests/test_repo.py`): `SHARED_BLOCKS` lists every block and the exact scripts that carry it, and the blocks found must match it exactly, so a script cannot drop its markers unnoticed. Every copy of a block must match the others byte for byte, read in text mode so line endings do not count. An unclosed or orphaned marker, a nested block, a block twice in one file, or any line that looks like a marker but is not exactly the format (indented, trailing spaces, a name that is not kebab-case) fails the test. Which scripts must also carry `errors` or a block another block uses is kept by hand in `SHARED_BLOCKS`, not checked. A block carried by only one script is allowed, because each build issue creates a block in the first skill slice that uses it. Each build issue that adds or copies a block adds its entry to `SHARED_BLOCKS`.
 
 ## Clock
 
-- **Trading Day**: 00:00:00 to 23:59:59 UTC, named `YYYY-MM-DD` (UTC). It is the only day boundary: daily candles, trade counts, Committed Risk, `risk.json` date stamps and alert "once per day" rules all use it.
+- **Trading Day**: 00:00:00 to 23:59:59 UTC, named `YYYY-MM-DD` (UTC). It is the only day boundary: daily bars, trade counts, Committed Risk, `risk.json` date stamps and alert "once per day" rules all use it.
 - **New York clock**: kept only for the Opening Range. It carries the US daylight-saving rule (the existing second-Sunday-in-March / first-Sunday-in-November code), so 09:30 New York time is 13:30 UTC in summer and 14:30 UTC in winter.
 - **Interface** (the `clock` block, decided in issue #23, ADR 0005). A moment is an `int` of Unix milliseconds in UTC, in memory and in `trader/` files, the form Binance's klines use. A Trading Day is its `"YYYY-MM-DD"` string. No `datetime`, time zone or New York time comes out of the interface (New York wall time goes in only as a typed ` NY` moment), so no caller can mix naive and aware times or read the machine's local zone. The block has eight functions:
   - `now_ms()`: the current moment. Scripts pass the moment down; nothing below `main()` reads the system clock, so a pinned `--now` reaches every rule.
@@ -46,21 +46,54 @@ Decided in issue #21. Vocabulary: **Shared Block** and **BlockError** in `GLOSSA
   - `trading_day(ms)`: the Trading Day a moment falls in.
   - `day_span(day)`: `(start_ms, end_ms)` of a Trading Day, half-open (`end_ms` is the next day's 00:00:00 UTC). It also validates a typed day such as `--date`: anything that is not a real `YYYY-MM-DD` date raises `BlockError`. Earlier days are `trading_day(start_ms - 1)`; "the last 60 days" counts back that way.
   - `opening_range(day)`: `(start_ms, end_ms)` of that Trading Day's Opening Range, half-open, 15 minutes from 09:30 New York time; a bar belongs to it when its open time is in the window. Returns `None` when the day is not a New York weekday. 09:30 New York is 13:30 or 14:30 UTC, always on the same date, so the Trading Day's weekday is the New York weekday and the block needs no separate weekday question: "New York weekdays only" (Time Machine past-session check) is `opening_range(day) is not None`. Days before 2007-03-11, when the current US rule began, raise `BlockError` (Binance data starts in 2017).
-  - `minute_of_day(ms)`: UTC minutes since midnight, 0 to 1439, for alert `time` rules, quiet hours and the Time Machine's same-time-of-day draw. The closed-bar block (#24) uses it for a bar's time-of-day slot.
+  - `minute_of_day(ms)`: UTC minutes since midnight, 0 to 1439, for alert `time` rules, quiet hours and the Time Machine's same-time-of-day draw. The `closed-bars` block uses it for a bar's time-of-day slot (**Closed bars**).
   - `parse_hhmm(text)`: a UTC `HH:MM` from config or a rule, as minutes since midnight; anything else raises `BlockError`.
 - **Hidden**: UTC conversion, the US daylight-saving rule and New York dates. The rule is the existing code's, exact to the hour: daylight time from 2:00 a.m. on the second Sunday in March to 2:00 a.m. on the first Sunday in November, which is what lets `parse_moment` find the missing and doubled ` NY` hours. At 09:30 the date alone decides it. Python's `zoneinfo` is not used: it needs Python 3.9 and, on Windows, the `tzdata` pip package (Repository, item 4). If the US changes its rule, the one rule is edited and the identity test carries it to every copy.
-- **Not in the block**: Max Hold's end is `entry_fill_ms + max_hold_minutes * 60_000`, plain arithmetic. Which bars are closed is the closed-bar block's (#24). Quiet hours are a comparison the scripts make with `minute_of_day`: an entry is refused when its minute is before `no_entries_before` or at or after `no_entries_after`; either may be null, and a config with both set and `no_entries_before` not earlier than `no_entries_after` is refused (no window wraps midnight). Which of a bar's times (open or close) gives its Trading Day and slot is #24's to state.
+- **Not in the block**: Max Hold's end is `entry_fill_ms + max_hold_minutes * 60_000`, plain arithmetic. Which bars are closed is the `closed-bars` block's (**Closed bars**). Quiet hours are a comparison the scripts make with `minute_of_day`: an entry is refused when its minute is before `no_entries_before` or at or after `no_entries_after`; either may be null, and a config with both set and `no_entries_before` not earlier than `no_entries_after` is refused (no window wraps midnight). A bar's Trading Day and slot come from its open time (**Closed bars**).
 - **Removed**: the NYSE holiday lists, early closes, the opening bell, `flat_by`, the PDT guard (`pdt_guard`, `day_trades`, `business_days`).
 
 ## Market data
 
 - Source: `https://data-api.binance.vision` (keyless, market data only): `klines`, `ticker/24hr`, `ticker/price` and `ticker/bookTicker`, `exchangeInfo`.
-- Bars: 5-minute klines, up to 1000 per request, paged by `startTime`/`endTime`. A bar is used only once its close time has passed, and the newest kline (still forming) is never treated as closed.
+- Bars: 5-minute klines, up to 1000 per request, paged by `startTime`/`endTime`. A bar is used only once its close time has passed, so the kline still forming is never treated as closed. The rule is a comparison with the run's moment, not "drop the newest row": see **Closed bars** below.
 - Precision is read live from `exchangeInfo`: `PRICE_FILTER.tickSize`, `LOT_SIZE.stepSize` and `minQty`, and `NOTIONAL.minNotional`. Nothing is hard-coded. Prices round to the tick, quantities round down to the step (direction and form under **Numbers**). Live values on 2026-12-23, for fixtures only: BTCUSDT tick 0.01, step 0.00001; ETHUSDT 0.01 / 0.0001; SOLUSDT 0.01 / 0.001; XRPUSDT 0.0001 / 0.1; ADAUSDT 0.0001 / 0.1; min notional 5 USDT on all five.
 - Requests stay inside `exchangeInfo.rateLimits` (klines weight 2, exchangeInfo weight 20).
 - Every number read from Binance is parsed as described under **Numbers** below, never through a float.
 - **Blocked lookups**: when a host cannot be resolved, every tool prints one plain line and exits non-zero, for example `can't resolve data-api.binance.vision: your DNS is blocking it, see the README (Network)`. No traceback.
 - README "Network" section: set Windows DNS to 1.1.1.1 / 1.0.0.1 (recommended, keeps the IP stable), with a VPN as the alternative (pick a country Binance serves).
+
+## Closed bars
+
+Decided in issue #24 (ADR 0006). Vocabulary: **Bar** in `GLOSSARY.md`.
+
+- **Block**: `closed-bars`, a pure Shared Block. It does no I/O: the script fetches the raw klines through the `market-data` block (interface in #29) and passes the rows to `closed-bars`, which hands back bars. `market-data` does not call it, so a script that fetches only tickers does not carry it. It uses `clock`, `precision` and `errors`, so every script that carries it carries those too. Carried by every Order Path script that reads bars: `trader-scanner` (#6), `trader-entry` (#7), `trader-exit` (#8), `trader-timemachine` (#9) and `trader-broker`'s paper catch-up (#12).
+- **Interface**: two functions and two constants.
+  - `closed_bars(klines, interval, now_ms)`: Binance kline rows (lists, as read with the **Numbers** JSON rule, from one or several pages) to a list of bars, oldest first, one per open time. `interval` is `"5m"` or `"1d"`, Binance's own names; anything else raises `BlockError`. The caller names the interval it asked for, and the block checks every row against it.
+  - `forming_bar(klines, interval, now_ms)`: the row whose span holds `now_ms` (`open_ms <= now_ms < open_ms + BAR_MS[interval]`), in the same shape and through the same checks, or `None`. It is for display only, such as the entry timer's "the 10:05 bar is still forming" line: no trigger, fill, indicator or replay reads it.
+  - `BAR_MS = {"5m": 300_000, "1d": 86_400_000}`: a bar's length. A bar's close moment is `open_ms + BAR_MS[interval]`, which is what the scanner shows as "closed at" and what the entry timer waits for.
+  - `SLOTS_PER_DAY = 288`: the 5-minute slots in a Trading Day.
+- **Closed rule**: a row is a bar only when `open_ms + BAR_MS[interval] <= now_ms`, which is Binance's close time (`open_ms + BAR_MS - 1`) having passed. This one rule drops the kline still forming and every kline after a pinned `--now`, so a fixture recorded later replays any earlier moment without look-ahead. The block keeps no other margin: a `--now` pinned to a whole minute such as `10:05Z` sees the 10:00 bar. In a live run, `main()` reads `now_ms()` once, before the first kline request, and hands that same moment to `closed_bars` and every other rule. A clock read after the fetch could pass a kline that was still forming when Binance sent it.
+- **Bar shape**: a plain `dict`, the same keys for both intervals:
+
+  | key | type | value |
+  | --- | --- | --- |
+  | `open_ms` | `int` | the open time, kline field 0 |
+  | `o`, `h`, `l`, `c` | `Decimal` | open, high, low, close, fields 1 to 4 |
+  | `v` | `Decimal` | volume in the Coin, field 5 |
+  | `v_usdt` | `Decimal` | volume in USDT (quote volume), field 7, comparable across Pairs |
+  | `day` | `str` | `trading_day(open_ms)` |
+  | `slot` | `int` | `minute_of_day(open_ms) * 60_000 // BAR_MS[interval]`: 0 to 287 for `"5m"`, 0 for `"1d"` |
+
+  The other kline fields (close time, trade count, taker volumes) are not kept. Prices and volumes go through the `precision` parser, so a bar holds no float. Volume ratios and percent moves turn them into floats for display only (**Numbers**).
+- **Day and slot come from the open time.** Binance's close time ends in `999` inside the same bar, so a bar never straddles two Trading Days and open and close time would agree; the open time is named because it is the kline's key and what `opening_range` compares (Clock). The 23:55 bar is slot 287 of its own day. Daily klines are Binance's `"1d"` interval with no `timeZone` parameter, which opens at 00:00 UTC, so one daily bar is one Trading Day. Today's daily bar is still forming until 00:00 UTC, so daily setups read up to yesterday.
+- **Checks**, in this order, each raising `BlockError` naming the row's `iso` open time:
+  1. Every row, forming or not: a list of at least 8 fields; an open time that is an `int` on the interval's grid (`open_ms % BAR_MS == 0`); a close time of exactly `open_ms + BAR_MS - 1`; prices and volumes the parser accepts; prices above zero and volumes not below zero; a high not below the open or close, and a low not above them.
+  2. The closed rule, which drops the forming row and any later one.
+  3. Among the rows left, two with the same open time and different values are refused; identical repeats, as from overlapping pages, collapse to one. Rows may arrive in any order.
+
+  Because the moment is read before fetching, a row that was still forming when it was fetched never survives step 2, so a conflict in step 3 means bad data, not a bar that closed between two pages.
+- **Gaps**: the block never invents a bar. Binance leaves gaps when trading stopped (maintenance, a halted Pair), and a missing slot stays missing. What a gap means is each script's rule, set in its own issue: whether the scanner's Opening Range or the Time Machine's usable days need every slot (#6, #9), and how the fill rules step across one (#27). A script checks completeness by comparing slots, such as `len(day_bars) == SLOTS_PER_DAY`.
+- **Not in the block**: fetching, paging and request weights (#29); choosing which days or how many bars to request; grouping by day (`{b["day"]: ...}` in the script that needs it); indicators such as ATR, which are computed in `Decimal` from the bars by the script that uses them.
 
 ## Numbers
 
@@ -130,7 +163,7 @@ Reward is computed the same way at the take-profit, using `maker_fee_pct` and no
 
 - **Scan list**: the deduplicated union of the core five and the top `top_n` USDT Pairs by 24-hour quote volume from `ticker/24hr`. A Pair qualifies when it has at least `min_24h_volume_usdt`, status `TRADING` and `opoAllowed: true` in `exchangeInfo`, is not a stablecoin-to-USDT Pair, is not a leveraged token, and is not on `blocked`. Rebuilt on every run. Replaces the Nasdaq Trader `universe` command.
 - **Opening-range breakout**: the Opening Range is 09:30 to 09:45 New York time on New York weekdays only. A breakout is the first completed 5-minute bar after the range that closes above the range high. On weekends the scan says there is no Opening Range today.
-- **Daily setups** (`bull_flag` and the others) use Trading Day candles: "10 sessions" becomes "10 Trading Days".
+- **Daily setups** (`bull_flag` and the others) use daily bars, one per Trading Day: "10 sessions" becomes "10 Trading Days".
 
 ## Entry timer (`trader-entry`)
 
