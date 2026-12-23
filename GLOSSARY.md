@@ -1,0 +1,71 @@
+# Crypto Day Trader
+
+A pack of 11 skills that takes one 1x long spot crypto trade from scan to broker ticket. No order is placed without the Order Gate.
+
+## Language
+
+### Market and clock
+
+**Trading Day**:
+The 24 hours from 00:00:00 to 23:59:59 UTC, named by its UTC date (`YYYY-MM-DD`). This is the only day boundary in the pack.
+_Avoid_: session, market day, local day
+
+**Coin**:
+A crypto asset the pack trades, such as BTC, ETH, SOL, XRP or ADA.
+_Avoid_: stock, ticker, token (when a tradable asset is meant)
+
+**Spot**:
+Buying and holding the Coin itself, paid for in full with cash, with no leverage, borrowing or short position.
+_Avoid_: cash market, 1x (on its own)
+
+**Pair**:
+A Coin priced in USDT on the venue, written without a separator (`BTCUSDT`). Orders, bars and precision are all per Pair.
+_Avoid_: symbol (in prose), market, BTC/USD
+
+**Opening Range**:
+The high and low of the first 15 minutes after the New York stock-market open, 09:30 to 09:45 New York time, whichever UTC hour that falls on. It exists only on New York weekdays (Monday to Friday, New York time).
+_Avoid_: daily open, first candle
+
+**Proxy Equity**:
+A US-listed stock or spot ETF whose price follows crypto (for example COIN, MSTR, IBIT). It is read only as context for Spot trades and never traded by the pack.
+_Avoid_: crypto stock, crypto equity
+
+### Trade
+
+**Max Hold**:
+The longest a trade may stay open, counted from its entry fill and a whole number of 5-minute bars. It replaces a fixed end-of-day exit and may run past the end of the Trading Day.
+_Avoid_: flat-by time, session close
+
+**Net Risk**:
+What a trade loses if its stop is hit, counting the entry fee, the exit fee and a slippage allowance as well as the price move. Every loss limit and reward-to-risk figure is net.
+_Avoid_: risk per share, gross risk
+
+**Committed Risk**:
+The sum of the Net Risk of every trade entered on a Trading Day. It is what the daily loss limit measures, and it stays with the entry day even when the trade closes later.
+_Avoid_: daily P&L, realized loss (realized results are reported, never used as the limit)
+
+**Order List**:
+One trade as the venue sees it: an entry buy plus its take-profit and stop sell legs, which go live once the entry fills, sized to the quantity actually received. It has one Fingerprint and needs one "yes".
+_Avoid_: bracket, order (when the whole unit is meant)
+
+**Flatten**:
+Closing an open position early, for example when Max Hold runs out. It reduces risk, so entry limits never block it, but it still goes through the Order Gate.
+_Avoid_: auto-exit, force close
+
+**Order Path**:
+The skills whose output can lead to an order. Context skills (the analyst and the Pelosi tracker) are outside it and never hand a Pair to the entry timer, the budget or the broker.
+_Avoid_: pipeline, workflow (when this subset is meant)
+
+### Order safety
+
+**Order Gate**:
+The three Locks every order must pass before it reaches the broker.
+_Avoid_: safety check, approval flow
+
+**Lock**:
+One of the Order Gate's three independent checks: a risk PASS bound to the order's Fingerprint, an explicit human "yes" for that one order, and the broker connector's own approval prompt.
+_Avoid_: step, gate (for a single check)
+
+**Fingerprint**:
+A short hash of an order's exact broker fields, so a "yes" or a risk PASS applies only to the order that was checked.
+_Avoid_: order id, checksum

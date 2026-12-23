@@ -1,0 +1,200 @@
+# Spec: crypto day-trader re-platforming
+
+Status: agreed 2026-12-23. Source intent: [intent.md](intent.md). Vocabulary: [GLOSSARY.md](../GLOSSARY.md). Decisions with lasting trade-offs: [ADR 0001](../docs/adr/0001-shared-code-is-copied-per-skill.md), [ADR 0002](../docs/adr/0002-spot-long-only-no-perps.md), [ADR 0003](../docs/adr/0003-binance-opoco-via-official-mcp.md).
+
+Capitalised terms (Trading Day, Pair, Net Risk, Order List, and so on) are used exactly as `GLOSSARY.md` defines them.
+
+## Goal
+
+A crypto trader runs the full 11-skill workflow on Binance USDT Spot Pairs (BTCUSDT, ETHUSDT, SOLUSDT, XRPUSDT, ADAUSDT and the most liquid USDT Pairs) on a 24/7 UTC clock. The workflow gives fee-aware replays, tick- and step-accurate sizing, crypto risk checks and 24/7 alerts, with the 11 skill names and the 3-Lock Order Gate unchanged.
+
+## Non-goals
+
+- Perps, futures, shorting, margin or leverage of any kind (ADR 0002). A future perps feature is a separate spec.
+- US equities. `main` becomes crypto-only.
+- Native on-chain, tokenomics, derivatives-positioning or whale-flow data. These are a follow-on spec.
+- Any order placed without all three Locks, including when Max Hold runs out.
+- Getting around network blocks inside the tools.
+
+## Repository
+
+1. Tag (and branch) the current equities version, commit `3d0f4ef`, as `equities-v2`. The README points equities users there, the way it already points v1 users to their commit.
+2. Keep the 11 folders `trader-scanner`, `trader-news`, `trader-entry`, `trader-exit`, `trader-timemachine`, `trader-risk`, `trader-budget`, `trader-broker`, `trader-alerts`, `trader-analyst`, `trader-pelosi`, and the plugin name `day-trader-skill`.
+3. README, `.claude-plugin/plugin.json` and `.claude-plugin/marketplace.json` point at `developedbyjerry/day_trade_4_crypto`. Descriptions say 24/7 1x Spot crypto. The README keeps the "## Fine print" section.
+4. Python 3.8+, standard library only, no pip installs.
+5. Shared code (UTC and New York clock, Pair precision, Binance market-data fetch, DNS-failure message) is copied into each script that needs it, between clearly marked begin/end markers. It is never imported from a shared module (ADR 0001).
+6. Equity fixtures are replaced with recorded crypto fixtures, so every test stays offline. Analyst and Pelosi fixtures are re-recorded for the Proxy Equities.
+
+## Clock
+
+- **Trading Day**: 00:00:00 to 23:59:59 UTC, named `YYYY-MM-DD` (UTC). It is the only day boundary: daily candles, trade counts, Committed Risk, `risk.json` date stamps and alert "once per day" rules all use it.
+- **New York clock**: kept only for the Opening Range. It carries the US daylight-saving rule (the existing second-Sunday-in-March / first-Sunday-in-November code), so 09:30 New York time is 13:30 UTC in summer and 14:30 UTC in winter.
+- **Removed**: the NYSE holiday lists, early closes, the opening bell, `flat_by`, the PDT guard (`pdt_guard`, `day_trades`, `business_days`).
+
+## Market data
+
+- Source: `https://data-api.binance.vision` (keyless, market data only): `klines`, `ticker/24hr`, `ticker/price` and `ticker/bookTicker`, `exchangeInfo`.
+- Bars: 5-minute klines, up to 1000 per request, paged by `startTime`/`endTime`. A bar is used only once its close time has passed, and the newest kline (still forming) is never treated as closed.
+- Precision is read live from `exchangeInfo`: `PRICE_FILTER.tickSize`, `LOT_SIZE.stepSize` and `minQty`, and `NOTIONAL.minNotional`. Nothing is hard-coded. Prices round to the tick, quantities round down to the step. Live values on 2026-12-23, for fixtures only: BTCUSDT tick 0.01, step 0.00001; ETHUSDT 0.01 / 0.0001; SOLUSDT 0.01 / 0.001; XRPUSDT 0.0001 / 0.1; ADAUSDT 0.0001 / 0.1; min notional 5 USDT on all five.
+- Requests stay inside `exchangeInfo.rateLimits` (klines weight 2, exchangeInfo weight 20).
+- **Blocked lookups**: when a host cannot be resolved, every tool prints one plain line and exits non-zero, for example `can't resolve data-api.binance.vision: your DNS is blocking it, see the README (Network)`. No traceback.
+- README "Network" section: set Windows DNS to 1.1.1.1 / 1.0.0.1 (recommended, keeps the IP stable), with a VPN as the alternative (pick a country Binance serves).
+
+## Config (`trader/config.json`, shipped as `trader-budget/config.example.json`)
+
+Renamed (the pack is USDT-only, so the name says the unit): `max_order_usdt`, `min_order_usdt`, `max_loss_per_trade_usdt`, `max_daily_loss_usdt`. The default `min_order_usdt` must be at least the venue's 5 USDT min notional.
+
+| key | default | notes |
+| --- | --- | --- |
+| `budget` | 5000 | USDT |
+| `cash_buffer_pct` | 10 | unchanged |
+| `max_position_pct` | 75 | unchanged |
+| `max_order_usdt` | 4000 | renamed |
+| `min_order_usdt` | 5 | renamed |
+| `max_loss_per_trade_usdt` | 50 | Net Risk |
+| `max_daily_loss_usdt` | 150 | Committed Risk on the entry Trading Day |
+| `max_trades_per_day` | 3 | counted on the entry Trading Day |
+| `max_orders_per_day` | 10 | unchanged |
+| `min_reward_risk` | 1.0 | net of fees and slippage |
+| `require_stop` | true | ignored: hard-coded true |
+| `max_hold_minutes` | 480 | must be a multiple of 5 |
+| `no_entries_before` / `no_entries_after` | null | optional quiet hours, UTC `HH:MM` |
+| `taker_fee_pct` / `maker_fee_pct` | 0.10 / 0.10 | "confirm on your Binance fee page" |
+| `slippage_pct` | set at build time | applied to market-trigger stop fills and to the entry buffer |
+| `entry_buffer_pct` | set at build time | how far above the trigger the all-or-nothing entry limit sits |
+| `top_n` | 25 | scanner |
+| `min_24h_volume_usdt` | 50000000 | scanner |
+| `blocked` | [] | Pairs never scanned or ordered |
+| `broker` | "binance" | |
+| `paper` | true | local simulated fills |
+| `allow_short` / `allow_margin` / `allow_options` | false | ignored: hard-coded false |
+| `sec_user_agent` | placeholder | analyst and Pelosi only |
+
+Removed: `fractional` (always fractional, to the step), `flat_by`, `pdt_guard`.
+
+## Money: Net Risk
+
+For a long entry at worst-case limit price `E`, stop `S`, quantity `q` (after rounding down to the step):
+
+- entry fee = `q * E * taker_fee_pct`
+- exit at the stop = `q_net * S * (1 - slippage_pct)`, where `q_net = q * (1 - taker_fee_pct)` rounded down to the step (the fee is taken from the coin bought, and BNB fee payment is off)
+- exit fee = exit value * `taker_fee_pct`
+- **Net Risk** = cost of entry (including fee) minus net proceeds at the stop.
+
+Reward is computed the same way at the take-profit, using `maker_fee_pct` and no slippage (it is a maker limit). `min_reward_risk` compares net reward to Net Risk. Budget sizing picks the largest step-rounded `q` whose Net Risk is at most `max_loss_per_trade_usdt`, and also within the cash, position and order limits. It blocks if that `q` is under `minQty` or the notional is under `minNotional`. Every dollar figure shown on the way to an order is net.
+
+## Daily accounting
+
+- `max_trades_per_day` and `max_daily_loss_usdt` count on the **entry** Trading Day only. Committed Risk is the sum of Net Risk of entries placed that day.
+- Realized profit and loss is reported by the close Trading Day and never blocks anything.
+- Open positions count toward cash and position limits until they are closed, across midnight.
+
+## Scanner (`trader-scanner`)
+
+- **Scan list**: the deduplicated union of the core five and the top `top_n` USDT Pairs by 24-hour quote volume from `ticker/24hr`. A Pair qualifies when it has at least `min_24h_volume_usdt`, status `TRADING` and `opoAllowed: true` in `exchangeInfo`, is not a stablecoin-to-USDT Pair, is not a leveraged token, and is not on `blocked`. Rebuilt on every run. Replaces the Nasdaq Trader `universe` command.
+- **Opening-range breakout**: the Opening Range is 09:30 to 09:45 New York time on New York weekdays only. A breakout is the first completed 5-minute bar after the range that closes above the range high. On weekends the scan says there is no Opening Range today.
+- **Daily setups** (`bull_flag` and the others) use Trading Day candles: "10 sessions" becomes "10 Trading Days".
+
+## Entry timer (`trader-entry`)
+
+Same bar-by-bar behaviour on 5-minute Binance klines, anchored to the Opening Range. It refuses on weekends for the ORB setup.
+
+## Exit planner (`trader-exit`)
+
+Writes the plan: stop, take-profit, `max_hold_minutes`. Prices are rounded to the Pair's tick, and figures are net of fees and slippage. The plan's exits become the Order List's legs. There is no `flat_by`.
+
+## Time Machine (`trader-timemachine`)
+
+- Horizon: `max_hold_minutes / 5` bars from the entry bar (96 by default), crossing midnight UTC as needed.
+- Random replays (10,000, seeded): each 5-minute step is drawn from the Pair's own bars at the same UTC time of day over the last 60 days (configurable).
+- Past-session check: the same rule re-run on past days. For the ORB setup, only the last 60 days' New York weekdays count.
+- Fill rules are the shared paper fill rules below. Outcomes: take-profit first, stop first, still open at Max Hold (scored as a market exit at bar 96's close, with taker fee and slippage). All results are net.
+- It still refuses when the pool is too thin (fewer than 20 usable days).
+
+## Budget (`trader-budget`)
+
+Sizes by Net Risk as above and writes one proposed Order List to `trader/orders.json`.
+
+## Order List (the unit of every trade)
+
+One Binance OPOCO order list (`POST /api/v3/orderList/opoco` semantics):
+
+- **Working**: BUY `LIMIT`, price = trigger price plus `entry_buffer_pct`, rounded to the tick. All or nothing (`FOK`), so the exits never protect a partial fill. *Verify before building*: Binance accepts `FOK` on an OPOCO working order. If not, stop and decide again; do not substitute silently.
+- **Pending**: SELL OCO, above = `LIMIT_MAKER` take-profit, below = `STOP_LOSS` (market trigger). The pending quantity is what the buy actually received after commission, rounded to the step (OPOCO does this; no manual `pendingQuantity`).
+- One **Fingerprint** (SHA-256 of all legs' exact fields plus `max_hold_minutes`) covers the whole Order List. The same function lives in `trader-risk` and `trader-broker` as a shared block.
+- `trader-risk` blocks any Pair whose `exchangeInfo` shows `opoAllowed: false`. It never falls back to an entry without exchange-side exits.
+- `portfolio.json` records the net base quantity actually held, so exits and Flatten orders match the real balance.
+
+## Risk (`trader-risk`)
+
+PASS or BLOCK, per Order List, bound to its Fingerprint. Checks:
+
+- Net Risk vs `max_loss_per_trade_usdt`
+- Committed Risk vs `max_daily_loss_usdt`
+- `max_trades_per_day`
+- net `min_reward_risk`
+- quiet hours (if set)
+- cash, buffer, position and order size
+- min notional and min quantity
+- tick and step alignment
+- `opoAllowed`
+- a stop always present
+- long only
+- price freshness
+
+**Flatten** orders reduce risk: they skip the trade-count, daily-loss and quiet-hours checks, and they still go through all three Locks.
+
+## Order Gate and broker (`trader-broker`)
+
+- **Lock 1**: a `trader-risk` PASS today for this exact Fingerprint.
+- **Lock 2**: an explicit "yes" for this one Order List, recorded word for word (existing `parse_yes` rules: no batch yes, no "ok"/"sure").
+- **Lock 3**: Claude's own MCP approval prompt for the order tool. The broker SKILL.md and the ticket say never to "always allow" the order tool. A test checks that the example MCP config does not pre-approve it. If the Binance Agentic sub-account offers "require approval on orders", turn it on as well.
+- **Live**: only Binance's official remote MCP server (`https://agent.binance.com/mcp/agentic`, OAuth) in a dedicated Agentic sub-account funded with only the USDT meant for trading. Revoke the authorization when not in use. No API keys on disk. **Live trading stays blocked until** someone signs in once and confirms that the server's `tools/list` has an order-list tool able to send this OPOCO (or an equivalent entry with exchange-side OCO exits). If it cannot, there is no live trading.
+- **Paper (default)**: local simulated fills in `ticket.py`. No testnet.
+- **Max Hold**: when it runs out, `trader-alerts` rings. Closing is a Flatten, which needs a risk check, a "yes" and the MCP prompt. If nobody answers, the exchange stop and take-profit keep protecting the trade.
+- Third-party Binance MCP servers and `binance-cli` are not used (ADR 0003).
+
+## Paper fill rules (shared with the Time Machine)
+
+- **Entry**: fills completely at the ask only if the ask is at or below the entry limit. Otherwise nothing happens (all or nothing).
+- **Stop**: when a bar's low reaches the stop, fills at stop * (1 - `slippage_pct`).
+- **Take-profit**: fills only when a bar's high goes past the take-profit.
+- If one bar touches both, the stop is assumed first (conservative).
+- **Fees**: taker on entry and stop, maker on take-profit. The fee is taken from what is received.
+- **Catch-up**: before any skill reads paper state, it replays the 5-minute bars since the last check, so a stop or take-profit hit while the user was away is recorded at the right bar.
+
+## Alerts (`trader-alerts`)
+
+- Rules: stop, target and Max Hold (from the plan), `above`/`below`, `pct_move`, and `time` (UTC). Removed: `opening_bell`, `before_close`, NYSE logic.
+- `pct_move` measures against the price 24 hours ago (the `ticker/24hr` percent change) and rings at most once per Trading Day.
+- Quotes come from Binance `ticker/price` (Yahoo and Stooq removed).
+
+## News (`trader-news`)
+
+Headlines for the Coins on the watch list, in UTC. Earnings-calendar logic gives way to Proxy Equity filings where relevant. Exact feeds are chosen at build time from free, keyless sources reachable from the README's Network setup.
+
+## Analyst (`trader-analyst`): context only
+
+SEC EDGAR filings for the Proxy Equities COIN, MSTR, MARA, RIOT, HOOD, IBIT, FBTC and ETHA. Spot ETF trusts report few XBRL facts, and the tool must show what exists without failing. SKILL.md says Proxy Equities are institutional context for Spot trades.
+
+## Pelosi (`trader-pelosi`): context only
+
+House Clerk periodic transaction reports, filtered to crypto mentions and the Proxy Equities above. SKILL.md states that reports arrive up to 45 days after the trade, that the skill gives political and institutional context only, and that it never passes a Pair to the entry timer, the budget or the broker. It keeps the "not financial advice" line.
+
+## Tests (`tests/test_repo.py` and per-skill tests)
+
+- `test_root_matches_the_reel`: the exact root allowlist adds `AGENTS.md`, `docs`, `GLOSSARY.md` and `intent`. Still exact, so stray files and shared root modules fail. No `SKILL.md` outside the 11 folders.
+- The em-dash rule stays strict across the whole repo (fixtures excepted, as now).
+- `ORDER_PATH` drops `trader-pelosi`.
+- The config check uses the `_usdt` keys and adds `max_hold_minutes`. It drops `flat_by` and `no_entries_after` as required keys, and keeps `require_stop` true and `allow_short`/`allow_margin`/`allow_options` false.
+- New: every shared block is identical across the scripts that carry it (ADR 0001).
+- New: the example MCP config does not pre-approve the order tool.
+- Reel-copy checks point at `developedbyjerry/day_trade_4_crypto`.
+- All tests run offline from recorded Binance fixtures.
+
+## Open checks before live trading
+
+1. Sign in to the official Binance MCP once, read `tools/list`, and confirm an order-list tool that can send the OPOCO Order List. Blocks live trading until done.
+2. Confirm Binance accepts `FOK` on the OPOCO working order (on testnet, or from the API docs). Blocks the Order List design until done.
+3. Confirm the account's actual fee rate (`GET /api/v3/account/commission` or the fee page) and set `taker_fee_pct` / `maker_fee_pct`.
+4. Confirm Binance's prohibited-countries list for the trader's country.
