@@ -1,7 +1,10 @@
 ---
 name: trader-pelosi
 description: >-
-  The Pelosi Tracker. Watches the stock trades members of Congress must
+  The Pelosi Tracker, context only. Shows which members of Congress disclosed
+  trades in crypto or the Proxy Equities (COIN, MSTR, MARA, RIOT, HOOD, IBIT,
+  FBTC, ETHA), as political and institutional context for Spot crypto trades.
+  Watches the stock trades members of Congress must
   disclose under the STOCK Act: reads the House Clerk's public Periodic
   Transaction Reports (PTRs) as soon as they are posted, alerts once per new
   filing, and turns each PDF into clean rows (who, owner, stock, ticker,
@@ -9,8 +12,8 @@ description: >-
   days it took to disclose). Flags trades in stocks you hold. Senate reports
   are covered by a documented manual route. Use when the user says "what is
   Pelosi buying", "track Nancy Pelosi", "Congress trades", "politician stock
-  trades", "did any congressman buy X", "alert me when Pelosi files", or
-  "run the Pelosi skill".
+  trades", "did any congressman buy bitcoin or Coinbase", "alert me when
+  Pelosi files", or "run the Pelosi skill".
 argument-hint: "[member name] [--read]"
 ---
 
@@ -20,6 +23,15 @@ Members of Congress have to report their trades, their spouse's and their
 dependent children's. The House Clerk posts every report as a PDF and lists
 them all in one index file per year. This skill reads that index, notices the
 moment a new report appears, and reads the report for you.
+
+**Context only.** This pack trades Binance USDT Spot Pairs. By default every
+report is filtered to crypto rows (asset type CT, or bitcoin, ethereum,
+solana, cardano, XRP, crypto or digital assets named in the asset or its
+description) and Proxy Equity rows; `--all` shows every row. A ticker alone
+never makes a row crypto: COMP on a PTR is Compass the broker, not the
+Compound token. The skill never passes a Pair to `/trader-entry`,
+`/trader-budget` or `/trader-broker`: a disclosure is political and
+institutional context, never a reason to trade.
 
 It is fast. It is not early. A PTR is due within 30 days of the member
 learning of the trade and never more than 45 days after it, so by the time
@@ -91,9 +103,26 @@ python3 "${CLAUDE_SKILL_DIR}/ptr.py" parse ptr.txt --filed 2026-08-21 --json
 `fetch` saves the PDF and, if `pdftotext` is installed, prints the rows. If it
 is not installed, open the saved PDF and read it directly: you can read PDFs.
 `parse` turns `pdftotext -layout` text into rows. Check the row count against
-the PDF when a report runs over several pages.
+the PDF when a report runs over several pages. Add `--all` to `fetch`, `parse`
+or `new --read` to see the rows that are not crypto or a Proxy Equity; without
+it the report says how many it hid.
 
-## Example: a real alert
+## Example: a Proxy Equity row
+
+PTR 20035190, Rep. Gilbert Cisneros (CA31), filed 2026-09-04, has 66 rows.
+Filtered, one is left:
+
+```
+  - self purchase, Coinbase Global, Inc. - Class A Common Stock (COIN),
+    $1,001 - $15,000, traded 2026-07-17, disclosed 49 days later (LATE: over 45),
+    account: 150 Main Street Trust > Bank of America
+  65 other rows hidden: not crypto or a Proxy Equity (--all shows them).
+```
+
+Then: "A small Coinbase buy in a managed trust account, disclosed seven weeks
+later. It is context about sentiment toward crypto, not a signal for BTCUSDT."
+
+## Example: an equities-era alert (`--all`)
 
 ```
 NEW Periodic Transaction Report: Hon. Nancy Pelosi (CA11) filed 2026-08-21, doc 20035143
@@ -109,11 +138,10 @@ private real estate LLC with no ticker. Her other 2026 PTRs: 20033725
 estate LLC). Then: "This is a public disclosure filed 28 days after the trade.
 It says what Paul Pelosi bought in July, not what anyone will buy next."
 
-If the user wants to act on it, it goes the long way: a disclosure is weeks
-old, so it is a reason to look at a chart, not a setup. `/trader-scanner`
-and `/trader-entry` decide if there is a trade today; then shares only (the
-config has `allow_options: false`), sized by `/trader-budget`, checked by
-`/trader-risk`, placed by `/trader-broker` only after their yes.
+If the user wants to act on it: nothing here feeds a trade. A disclosure is
+weeks old and is about stocks, and this pack trades Spot Pairs only. Any Spot
+trade starts from `/trader-scanner` and `/trader-entry` on their own, as it
+would without this report.
 
 ## The Senate: the manual route
 
@@ -138,7 +166,8 @@ does not click it or automate it. The route:
   politician beats the market. No return claims.
 - Never presents a range as an exact dollar figure or a tracker's date as the
   trade date.
-- Never places an order, and never copies options trades.
+- Never places an order, never copies options trades, and never passes a Pair
+  to the entry timer, the budget or the broker.
 - Never automates the Senate agreement or any login.
 
 ## Safety

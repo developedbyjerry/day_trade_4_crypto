@@ -69,6 +69,10 @@ CONCEPTS = {
     "net_income": ["NetIncomeLoss", "ProfitLoss", "NetIncomeLossAvailableToCommonStockholdersBasic"],
     "eps_diluted": ["EarningsPerShareDiluted", "EarningsPerShareBasicAndDiluted"],
 }
+# --- shared: proxy-equities ---
+# US-listed stocks and spot ETFs whose price follows crypto: context for Spot trades, never traded
+PROXY_EQUITIES = ("COIN", "MSTR", "MARA", "RIOT", "HOOD", "IBIT", "FBTC", "ETHA")
+# --- end shared: proxy-equities ---
 FLOWS = ("revenue", "cost_of_revenue", "gross_profit", "operating_income", "net_income")
 
 
@@ -273,8 +277,11 @@ def analyse(companyfacts, quarters=6, name=None):
             ttm[key] = sum(s[key][e]["value"] for e in last4)
     if "eps_diluted" in ttm:
         ttm["eps_diluted"] = round(ttm["eps_diluted"], 2)
+    # a spot ETF trust (IBIT, FBTC, ETHA) reports no revenue and no EPS, only what its coins did
+    trust = bool(rows) and all(r["revenue"] is None and r["eps_diluted"] is None for r in rows)
     return {"entity": name or companyfacts.get("entityName"),
             "cik": str(companyfacts.get("cik", "")).zfill(10),
+            "kind": "trust" if trust else "company",
             "rows": rows, "ttm": ttm, "concepts": concepts}
 
 
@@ -417,9 +424,14 @@ def render(ticker, result, filings):
             "$" + _m(t.get("net_income")) + "M" if t.get("net_income") is not None else "-",
             "$%.2f" % t["eps_diluted"] if t.get("eps_diluted") is not None else "-"))
     out.append("")
-    out.append("What changed:")
-    for line in changes(result):
-        out.append("  - " + line)
+    if result.get("kind") == "trust":
+        out.append("This is a spot ETF trust: it files few XBRL facts (no revenue, no EPS). Its net "
+                   "income is mostly the change in the value of the coins it holds, so read it as "
+                   "the coin's move, not a business growing.")
+    else:
+        out.append("What changed:")
+        for line in changes(result):
+            out.append("  - " + line)
     if filings:
         out.append("")
         rep, e8 = filings.get("report"), filings.get("earnings_8k")
@@ -437,6 +449,10 @@ def render(ticker, result, filings):
         out.append("")
         out.append("Derived quarters are the 10-K year minus the three 10-Qs; derived EPS is "
                    "approximate.")
+    if ticker.upper() in PROXY_EQUITIES:
+        out.append("")
+        out.append("Proxy Equity: context for Spot trades, never traded by this pack. "
+                   "Not financial advice.")
     return "\n".join(out) + "\n"
 
 

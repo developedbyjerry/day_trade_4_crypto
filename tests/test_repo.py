@@ -160,6 +160,23 @@ class Repo(unittest.TestCase):
         self.assertIs(cfg.get("allow_margin", False), False)
         self.assertIs(cfg.get("allow_options", False), False)
 
+    def test_shared_blocks_are_identical_copies(self):
+        # ADR 0001: shared code is copied per skill between "# --- shared: <name> ---" and
+        # "# --- end shared: <name> ---"; every copy of one name must match byte for byte
+        block = re.compile(r"^# --- shared: ([\w-]+) ---\n(.*?)^# --- end shared: \1 ---$", re.M | re.S)
+        copies = {}
+        for s in SKILLS:
+            for f in sorted(os.listdir(os.path.join(ROOT, s))):
+                if f.endswith(".py"):
+                    with open(os.path.join(ROOT, s, f), encoding="utf-8") as fh:
+                        for name, body in block.findall(fh.read()):
+                            copies.setdefault(name, []).append(("%s/%s" % (s, f), body))
+        for name, found in copies.items():
+            for where, body in found[1:]:
+                self.assertEqual(body, found[0][1], "%s differs between %s and %s" % (name, found[0][0], where))
+        self.assertEqual([w for w, _ in copies.get("proxy-equities", [])],
+                         ["trader-analyst/facts.py", "trader-pelosi/ptr.py"])
+
     def test_paper_trading_is_the_default(self):
         with open(os.path.join(ROOT, "trader-budget", "config.example.json")) as fh:
             cfg = json.load(fh)
