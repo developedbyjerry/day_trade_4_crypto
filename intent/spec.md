@@ -22,8 +22,18 @@ A crypto trader runs the full 11-skill workflow on Binance USDT Spot Pairs (BTCU
 2. Keep the 11 folders `trader-scanner`, `trader-news`, `trader-entry`, `trader-exit`, `trader-timemachine`, `trader-risk`, `trader-budget`, `trader-broker`, `trader-alerts`, `trader-analyst`, `trader-pelosi`, and the plugin name `day-trader-skill`.
 3. README, `.claude-plugin/plugin.json` and `.claude-plugin/marketplace.json` point at `developedbyjerry/day_trade_4_crypto`. Descriptions say 24/7 1x Spot crypto. The README keeps the "## Fine print" section.
 4. Python 3.8+, standard library only, no pip installs.
-5. Shared code (UTC and New York clock, Pair precision, Binance market-data fetch, DNS-failure message) is copied into each script that needs it, between clearly marked begin/end markers. It is never imported from a shared module (ADR 0001).
+5. Shared code (UTC and New York clock, Pair precision, Binance market-data fetch, DNS-failure message) is copied into each script that needs it, between clearly marked begin/end markers. It is never imported from a shared module (ADR 0001). The marker, naming, identity-test and error rules are under **Shared Blocks** below.
 6. Equity fixtures are replaced with recorded crypto fixtures, so every test stays offline. Analyst and Pelosi fixtures are re-recorded for the Proxy Equities.
+
+## Shared Blocks
+
+Decided in issue #21. Vocabulary: **Shared Block** and **BlockError** in `GLOSSARY.md`.
+
+- **Markers**: `# --- shared: <name> ---` and `# --- end shared: <name> ---`, at column 0, around top-level code only. Blocks never nest, and a file carries each block at most once.
+- **Names**: kebab-case, named for what the block is, not for which skill uses it. Planned set: `clock`, `market-data`, `precision`, `dns`, `fingerprint`, `net-risk`, `fill-rules`, `errors`, plus the existing `proxy-equities`. An interface ticket may rename its block when it settles the interface.
+- **Self-contained**: a block puts the standard-library imports it needs at its own top. It may use another block (`market-data` uses `dns` and `errors`), and every script that carries it then carries that block too.
+- **Error rule**: a block never prints, never calls `sys.exit`, and never reads arguments or config. It takes parameters, returns values and raises only `BlockError`, defined in the `errors` block (`class BlockError(Exception)`). Every script that carries a block that can raise also carries `errors`. Each script's `main()` catches `(<its own error>, BlockError)` and prints the message as one plain line, with a non-zero exit (the blocked-lookup line under Market data is one). Nothing in a block names a script's own error class, so the copies stay byte-identical.
+- **Identity test** (`tests/test_repo.py`): `SHARED_BLOCKS` lists every block and the exact scripts that carry it, and the blocks found must match it exactly, so a script cannot drop its markers unnoticed. Every copy of a block must match the others byte for byte, read in text mode so line endings do not count. An unclosed or orphaned marker, a nested block, a block twice in one file, or any line that looks like a marker but is not exactly the format (indented, trailing spaces, a name that is not kebab-case) fails the test. Which scripts must also carry `errors` or a block another block uses is kept by hand in `SHARED_BLOCKS`, not checked. A block carried by only one script is allowed, because each build issue creates a block in the first skill slice that uses it. Each build issue that adds or copies a block adds its entry to `SHARED_BLOCKS`.
 
 ## Clock
 
@@ -187,7 +197,7 @@ House Clerk periodic transaction reports, filtered to crypto mentions and the Pr
 - The em-dash rule stays strict across the whole repo (fixtures excepted, as now).
 - `ORDER_PATH` drops `trader-pelosi`.
 - The config check uses the `_usdt` keys and adds `max_hold_minutes`. It drops `flat_by` and `no_entries_after` as required keys, and keeps `require_stop` true and `allow_short`/`allow_margin`/`allow_options` false.
-- New: every shared block is identical across the scripts that carry it (ADR 0001).
+- New: every shared block is identical across the scripts that carry it and matches the `SHARED_BLOCKS` list, and malformed markers fail (ADR 0001, **Shared Blocks** above).
 - New: the example MCP config does not pre-approve the order tool.
 - Reel-copy checks point at `developedbyjerry/day_trade_4_crypto`.
 - All tests run offline from recorded Binance fixtures.

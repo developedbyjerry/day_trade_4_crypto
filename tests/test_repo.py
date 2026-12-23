@@ -16,6 +16,49 @@ ABOUT = ("11 Claude skills for 24/7 crypto day trading, 1x long Spot on Binance 
 ORDER_PATH = ["trader-scanner", "trader-entry", "trader-exit", "trader-timemachine", "trader-budget",
               "trader-risk", "trader-broker", "trader-alerts"]
 V1_ONLY = ["trader-copycat", "trader-screener", "trader-tax", "trader-rebalance"]
+# every Shared Block and the scripts that carry it (ADR 0001). A block may start with one script.
+# When you add a script here, also add it under "errors" if its blocks raise, and under any block they use
+SHARED_BLOCKS = {
+    "proxy-equities": ["trader-analyst/facts.py", "trader-pelosi/ptr.py"],
+}
+
+
+# the only marker lines accepted, and anything that looks like an attempt at one
+SHARED_MARKER = re.compile(r"# --- (end )?shared: ([a-z0-9]+(?:-[a-z0-9]+)*) ---")
+LOOKS_LIKE_MARKER = re.compile(r"^\s*#\s*-*\s*(end\s+)?shared\s*:", re.I)
+
+
+def shared_blocks(sources):
+    """{where: text} -> {name: [(where, body), ...]}, for blocks between shared markers (ADR 0001)."""
+    copies = {}
+    for where, text in sources.items():
+        name, body = None, []
+        for number, line in enumerate(text.splitlines(keepends=True), 1):
+            if not LOOKS_LIKE_MARKER.match(line):
+                if name:
+                    body.append(line)
+                continue
+            marker = SHARED_MARKER.fullmatch(line.rstrip("\n"))
+            if not marker:
+                raise ValueError("%s line %d: not a shared marker, write '# --- shared: <kebab-name> ---' "
+                                 "or '# --- end shared: <kebab-name> ---' at column 0" % (where, number))
+            is_end, found = marker.groups()
+            if not is_end:
+                if name:
+                    raise ValueError("%s: shared block %s starts inside %s" % (where, found, name))
+                name, body = found, []
+            elif not name:
+                raise ValueError("%s: end of shared block %s with no begin" % (where, found))
+            elif found != name:
+                break  # reported below: the open block has no end marker of its own
+            elif any(w == where for w, _ in copies.get(name, [])):
+                raise ValueError("%s: shared block %s appears twice" % (where, name))
+            else:
+                copies.setdefault(name, []).append((where, "".join(body)))
+                name = None
+        if name:
+            raise ValueError("%s: shared block %s has no end marker" % (where, name))
+    return copies
 
 
 def frontmatter(path):
@@ -31,6 +74,44 @@ def every_text_file():
         for f in files:
             if f.endswith((".md", ".py", ".json", ".csv", ".txt", ".xml")) or f == "LICENSE":
                 yield os.path.join(base, f)
+
+
+class SharedBlockMarkers(unittest.TestCase):
+    def test_finds_a_well_formed_block(self):
+        text = "x = 1\n# --- shared: errors ---\nclass BlockError(Exception):\n    pass\n# --- end shared: errors ---\n"
+        self.assertEqual(shared_blocks({"trader-risk/check.py": text}),
+                         {"errors": [("trader-risk/check.py", "class BlockError(Exception):\n    pass\n")]})
+
+    def test_a_begin_marker_with_no_end_fails(self):
+        text = "# --- shared: errors ---\nclass BlockError(Exception):\n    pass\n# --- end shared: error ---\n"
+        with self.assertRaisesRegex(ValueError, r"trader-risk/check.py: shared block errors has no end marker"):
+            shared_blocks({"trader-risk/check.py": text})
+
+    def test_an_end_marker_with_no_begin_fails(self):
+        text = "x = 1\n# --- end shared: errors ---\n"
+        with self.assertRaisesRegex(ValueError, r"trader-risk/check.py: end of shared block errors with no begin"):
+            shared_blocks({"trader-risk/check.py": text})
+
+    def test_a_block_inside_another_fails(self):
+        text = ("# --- shared: market-data ---\n# --- shared: dns ---\nx = 1\n# --- end shared: dns ---\n"
+                "# --- end shared: market-data ---\n")
+        with self.assertRaisesRegex(ValueError, r"trader-scanner/scan.py: shared block dns starts inside market-data"):
+            shared_blocks({"trader-scanner/scan.py": text})
+
+    def test_one_block_twice_in_a_file_fails(self):
+        once = "# --- shared: dns ---\nx = 1\n# --- end shared: dns ---\n"
+        with self.assertRaisesRegex(ValueError, r"trader-scanner/scan.py: shared block dns appears twice"):
+            shared_blocks({"trader-scanner/scan.py": once + "y = 2\n" + once})
+
+    def test_a_marker_that_is_not_exactly_the_format_fails(self):
+        for bad in ("    # --- shared: dns ---",       # indented
+                    "# --- shared: dns ---  ",         # trailing spaces
+                    "#--- shared: dns ---",            # spacing
+                    "# --- shared: Market_Data ---",   # not kebab-case
+                    "# --- End shared: dns ---"):
+            with self.assertRaisesRegex(ValueError, r"trader-scanner/scan\.py line 2: not a shared marker, write "
+                                                    r"'# --- shared: <kebab-name> ---'", msg=bad):
+                shared_blocks({"trader-scanner/scan.py": "x = 1\n" + bad + "\n"})
 
 
 class Repo(unittest.TestCase):
@@ -163,19 +244,20 @@ class Repo(unittest.TestCase):
     def test_shared_blocks_are_identical_copies(self):
         # ADR 0001: shared code is copied per skill between "# --- shared: <name> ---" and
         # "# --- end shared: <name> ---"; every copy of one name must match byte for byte
-        block = re.compile(r"^# --- shared: ([\w-]+) ---\n(.*?)^# --- end shared: \1 ---$", re.M | re.S)
-        copies = {}
+        # (text mode, so line endings from a Windows checkout do not count)
+        sources = {}
         for s in SKILLS:
             for f in sorted(os.listdir(os.path.join(ROOT, s))):
                 if f.endswith(".py"):
                     with open(os.path.join(ROOT, s, f), encoding="utf-8") as fh:
-                        for name, body in block.findall(fh.read()):
-                            copies.setdefault(name, []).append(("%s/%s" % (s, f), body))
+                        sources["%s/%s" % (s, f)] = fh.read()
+        copies = shared_blocks(sources)
+        # every block, and every script that carries it, is listed: a script cannot drop its markers unnoticed
+        self.assertEqual({name: sorted(w for w, _ in found) for name, found in copies.items()},
+                         {name: sorted(where) for name, where in SHARED_BLOCKS.items()})
         for name, found in copies.items():
             for where, body in found[1:]:
                 self.assertEqual(body, found[0][1], "%s differs between %s and %s" % (name, found[0][0], where))
-        self.assertEqual([w for w, _ in copies.get("proxy-equities", [])],
-                         ["trader-analyst/facts.py", "trader-pelosi/ptr.py"])
 
     def test_paper_trading_is_the_default(self):
         with open(os.path.join(ROOT, "trader-budget", "config.example.json")) as fh:

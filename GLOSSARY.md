@@ -69,3 +69,13 @@ _Avoid_: step, gate (for a single check)
 **Fingerprint**:
 A short hash of an order's exact broker fields, so a "yes" or a risk PASS applies only to the order that was checked.
 _Avoid_: order id, checksum
+
+### Code
+
+**Shared Block**:
+A piece of code copied byte for byte into every script that needs it, between `# --- shared: <name> ---` and `# --- end shared: <name> ---` markers, never imported (ADR 0001). Named in kebab-case for what it is, not for which skill uses it; the planned names are in `intent/spec.md` (Shared Blocks).
+_Avoid_: shared module, helper, utils
+
+**BlockError**:
+The one error a Shared Block raises, defined in the `errors` block. Each script turns it into its own one-line message and a non-zero exit.
+_Avoid_: shared exception, ValueError (for a block's failure)
