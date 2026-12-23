@@ -1,19 +1,21 @@
 {
   "name": "day-trader-skill",
-  "description": "11 Claude skills for day trading: scan thousands of charts, track breaking news, time every entry and exit, and replay every outcome before you risk a dollar.",
-  "version": "2.0.0",
+  "description": "11 Claude skills for 24/7 crypto day trading, 1x long Spot on Binance USDT pairs: scan the liquid pairs, track breaking news, time every entry and exit, and replay every outcome before you risk a dollar.",
+  "version": "3.0.0-dev",
   "author": {
     "name": "Jake Schincariol",
     "url": "https://opusjake.ai"
   },
-  "homepage": "https://github.com/Jakeschincariol/day-trader-skill",
-  "repository": "https://github.com/Jakeschincariol/day-trader-skill",
+  "homepage": "https://github.com/developedbyjerry/day_trade_4_crypto",
+  "repository": "https://github.com/developedbyjerry/day_trade_4_crypto",
   "license": "MIT",
   "keywords": [
     "claude-code",
     "claude-skills",
     "day-trading",
-    "stock-market",
+    "crypto",
+    "binance",
+    "spot",
     "backtesting",
     "opening-range-breakout",
     "paper-trading"
