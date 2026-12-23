@@ -1,6 +1,6 @@
 # Spec: crypto day-trader re-platforming
 
-Status: agreed 2026-12-23. Source intent: [intent.md](intent.md). Vocabulary: [GLOSSARY.md](../GLOSSARY.md). Decisions with lasting trade-offs: [ADR 0001](../docs/adr/0001-shared-code-is-copied-per-skill.md), [ADR 0002](../docs/adr/0002-spot-long-only-no-perps.md), [ADR 0003](../docs/adr/0003-binance-opoco-via-official-mcp.md).
+Status: agreed 2026-12-23. Source intent: [intent.md](intent.md). Vocabulary: [GLOSSARY.md](../GLOSSARY.md). Decisions with lasting trade-offs: [ADR 0001](../docs/adr/0001-shared-code-is-copied-per-skill.md), [ADR 0002](../docs/adr/0002-spot-long-only-no-perps.md), [ADR 0003](../docs/adr/0003-binance-opoco-via-official-mcp.md), [ADR 0004](../docs/adr/0004-decimal-numbers-and-decimal-strings.md).
 
 Capitalised terms (Trading Day, Pair, Net Risk, Order List, and so on) are used exactly as `GLOSSARY.md` defines them.
 
@@ -45,10 +45,26 @@ Decided in issue #21. Vocabulary: **Shared Block** and **BlockError** in `GLOSSA
 
 - Source: `https://data-api.binance.vision` (keyless, market data only): `klines`, `ticker/24hr`, `ticker/price` and `ticker/bookTicker`, `exchangeInfo`.
 - Bars: 5-minute klines, up to 1000 per request, paged by `startTime`/`endTime`. A bar is used only once its close time has passed, and the newest kline (still forming) is never treated as closed.
-- Precision is read live from `exchangeInfo`: `PRICE_FILTER.tickSize`, `LOT_SIZE.stepSize` and `minQty`, and `NOTIONAL.minNotional`. Nothing is hard-coded. Prices round to the tick, quantities round down to the step. Live values on 2026-12-23, for fixtures only: BTCUSDT tick 0.01, step 0.00001; ETHUSDT 0.01 / 0.0001; SOLUSDT 0.01 / 0.001; XRPUSDT 0.0001 / 0.1; ADAUSDT 0.0001 / 0.1; min notional 5 USDT on all five.
+- Precision is read live from `exchangeInfo`: `PRICE_FILTER.tickSize`, `LOT_SIZE.stepSize` and `minQty`, and `NOTIONAL.minNotional`. Nothing is hard-coded. Prices round to the tick, quantities round down to the step (direction and form under **Numbers**). Live values on 2026-12-23, for fixtures only: BTCUSDT tick 0.01, step 0.00001; ETHUSDT 0.01 / 0.0001; SOLUSDT 0.01 / 0.001; XRPUSDT 0.0001 / 0.1; ADAUSDT 0.0001 / 0.1; min notional 5 USDT on all five.
 - Requests stay inside `exchangeInfo.rateLimits` (klines weight 2, exchangeInfo weight 20).
+- Every number read from Binance is parsed as described under **Numbers** below, never through a float.
 - **Blocked lookups**: when a host cannot be resolved, every tool prints one plain line and exits non-zero, for example `can't resolve data-api.binance.vision: your DNS is blocking it, see the README (Network)`. No traceback.
 - README "Network" section: set Windows DNS to 1.1.1.1 / 1.0.0.1 (recommended, keeps the IP stable), with a VPN as the alternative (pick a country Binance serves).
+
+## Numbers
+
+Decided in issue #20 (ADR 0004). Vocabulary: **Decimal String** in `GLOSSARY.md`.
+
+- **In memory**: every price, quantity, fee, slippage allowance and USDT amount on the Order Path is a `decimal.Decimal`. That covers bars, Net Risk, sizing, paper fills, the Time Machine's fill rules, the risk check, the Fingerprint and `portfolio.json`. No floats and no integer cents for these: an XRPUSDT tick is 0.0001 and a BTCUSDT step is 0.00001, so cents cannot hold them.
+- **Floats**: only for figures that are shown and never fed back into a price, quantity or USDT amount: percent moves, volume ratios, win rates and other replay statistics. Nothing converts a float into a `Decimal`: `Decimal(float)` and `Decimal(repr(float))` are both banned. An indicator that becomes a price, such as the ATR behind a stop, is computed in `Decimal` from the bars.
+- **Parsing at the edge**: the `precision` block owns the one parser. It takes a `str`, an `int` or a `Decimal` and raises `BlockError` on a float, a bool, an empty string, NaN or an infinity. Binance responses and `trader/` files are read with `json.loads(..., parse_float=Decimal, parse_constant=<a function that raises BlockError>)`, so a stray JSON number arrives exact and a bare `NaN` or `Infinity` is refused. Command-line arguments are parsed from their strings.
+- **In `trader/` files**: prices, quantities and USDT amounts are written as **Decimal Strings** (`"64250.01"`, `"0.00150"`), in the plain decimal notation Binance's API uses. Counts, minutes and timestamps stay JSON integers. A file that carries a JSON number where a Decimal String belongs is refused with a one-line message. The one exception is `trader/config.json`: people edit it by hand, so it keeps plain JSON numbers (`"budget": 5000`, `"taker_fee_pct": 0.10`), read through the same parser.
+- **Writing**: the `precision` block also owns the writer, which formats with `format(x, "f")` (never `str(x)`, which writes `0.00000001` as `1E-8`). Scripts turn a `Decimal` into a Decimal String only through it, because `json.dumps` cannot write a `Decimal`.
+- **Ticks and steps**: read live as strings from `exchangeInfo` (`"0.01000000"`). A value is aligned when it is an exact multiple of its tick or step (`x % tick == 0` in `Decimal`), which also covers a tick that is not a power of ten.
+- **Rounding**: quantities always round down to the step. Prices round to the tick in a direction the caller names on every call (the block has no default), so each rule states whether it rounds toward the worse case. The Net Risk interface (#25) and `trader-exit`'s plan (#8) pick the direction for each price.
+- **Canonical form**: once rounded, a price is written with exactly the decimal places of its tick and a quantity with exactly those of its step, counted on the normalized value (`max(0, -tick.normalize().as_tuple().exponent)`, so `"0.01000000"` gives 2 and `"10.00000000"` gives 0), in fixed-point notation with no exponent (BTCUSDT: price `"64250.01"`, quantity `"0.00150"`; a step of `"10.00000000"` gives `"1230"`). The canonical form is what goes into `trader/orders.json`, the Fingerprint and the broker, so one order has one spelling (the Fingerprint's fields are #28's to decide). `trader-risk`'s tick and step check blocks a value that is not in canonical form (`"0.0015"` on BTCUSDT is aligned but not canonical).
+- **USDT amounts** (Net Risk, net reward, cash, fees, profit and loss) have no tick. They stay unrounded through the arithmetic, and a limit compares the unrounded value whenever it is computed in the same run. They are written to `trader/` files at 8 decimal places (`ROUND_HALF_EVEN`, our choice; 8 places is Binance's balance precision) and shown to the user at 2 decimal places (`ROUND_HALF_UP`). A limit that reads stored figures back, such as Committed Risk summed from earlier entries, uses the stored 8-place values. A fee taken in the Coin follows **Money: Net Risk**: the quantity received rounds down to the step, so the fee is what is left over and never understated.
+- **Context**: blocks use the default `decimal` context (28 significant digits) and never change it; a script may not change the global context either. Addition, subtraction and multiplication of values at Binance's precision stay well inside 28 significant digits and are exact. Division (fee and percentage conversions, sizing) rounds at the 28th digit, so a result that must stay within a limit is checked after it is rounded to its step or tick, and sizing steps down one step when the check fails.
 
 ## Config (`trader/config.json`, shipped as `trader-budget/config.example.json`)
 
@@ -115,6 +131,7 @@ Writes the plan: stop, take-profit, `max_hold_minutes`. Prices are rounded to th
 
 ## Time Machine (`trader-timemachine`)
 
+- Speed: replays use the same `Decimal` fill rules as paper trading (**Numbers**), so the build measures the run time of 10,000 replays and keeps it usable.
 - Horizon: `max_hold_minutes / 5` bars from the entry bar (96 by default), crossing midnight UTC as needed.
 - Random replays (10,000, seeded): each 5-minute step is drawn from the Pair's own bars at the same UTC time of day over the last 60 days (configurable).
 - Past-session check: the same rule re-run on past days. For the ORB setup, only the last 60 days' New York weekdays count.

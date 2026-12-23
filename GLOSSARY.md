@@ -79,3 +79,7 @@ _Avoid_: shared module, helper, utils
 **BlockError**:
 The one error a Shared Block raises, defined in the `errors` block. Each script turns it into its own one-line message and a non-zero exit.
 _Avoid_: shared exception, ValueError (for a block's failure)
+
+**Decimal String**:
+A price, quantity or USDT amount written as a JSON string in the plain decimal notation Binance's API uses (`"64250.01"`, `"0.00150"`), and read into a `Decimal`. USDT amounts are written at 8 decimal places. Once rounded, a price carries exactly its tick's decimal places and a quantity its step's, so each value has one spelling (ADR 0004).
+_Avoid_: price string, raw string (when the canonical form is meant)
