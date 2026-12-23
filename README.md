@@ -1,6 +1,15 @@
 # The Day Trader skill
 
-11 Claude skills for day trading: scan thousands of charts, track breaking news, time every entry and exit, and replay every outcome before you risk a dollar.
+11 Claude skills for 24/7 crypto day trading, 1x long Spot on Binance USDT pairs: scan the liquid pairs, track breaking news, time every entry and exit, and replay every outcome before you risk a dollar.
+
+> **Re-platform in progress.** This pack is moving from US stocks to 24/7 crypto
+> (BTCUSDT, ETHUSDT, SOLUSDT, XRPUSDT, ADAUSDT and the most liquid USDT pairs),
+> skill by skill. Until a skill's crypto version lands, its section below still
+> describes the equities behaviour. The design is in `intent/spec.md`, the
+> vocabulary in `GLOSSARY.md`, the decisions in `docs/adr/`.
+>
+> **Trading US stocks?** The equities version is kept on the `equities-v2` tag
+> (and the `equities` branch, named apart so git refs stay unambiguous).
 
 Free, MIT, no signup, no API key. The tools are plain Python that read free
 public data: Yahoo Finance charts, Nasdaq Trader's symbol lists, SEC EDGAR
@@ -26,7 +35,7 @@ an order on its own. Paper trading is the default.
 Paste this into Claude:
 
 ```
-https://github.com/Jakeschincariol/day-trader-skill
+https://github.com/developedbyjerry/day_trade_4_crypto
 
 install skill
 ```
@@ -34,7 +43,7 @@ install skill
 Or as a plugin, in Claude Code:
 
 ```
-/plugin marketplace add Jakeschincariol/day-trader-skill
+/plugin marketplace add developedbyjerry/day_trade_4_crypto
 /plugin install day-trader-skill@day-trader-skill
 ```
 
@@ -43,8 +52,8 @@ Claude Code namespaces plugin skills, so installed as a plugin they show up as
 plain `/trader-scanner`:
 
 ```bash
-git clone https://github.com/Jakeschincariol/day-trader-skill.git
-cp -r day-trader-skill/trader-* ~/.claude/skills/
+git clone https://github.com/developedbyjerry/day_trade_4_crypto.git
+cp -r day_trade_4_crypto/trader-* ~/.claude/skills/
 ```
 
 Project-local instead of global: copy the same folders into your repo's
@@ -56,6 +65,22 @@ The tools need Python 3.8 or newer. Nothing to pip install. The SEC tools
 (news filings, the analyst) ask you to identify yourself: put your name and
 email in `trader/config.json` (`"sec_user_agent": "Your Name you@example.com"`)
 or in the `SEC_USER_AGENT` environment variable.
+
+## Network
+
+The crypto tools read Binance's public market data at `data-api.binance.vision`
+(no key). Some internet providers block exchange names at the DNS level, so
+the tools cannot reach Binance (as each skill's crypto version lands, it stops
+with one line saying the host can't be resolved). Fix it once, outside the tools:
+
+- **Recommended: change your DNS to 1.1.1.1.** On Windows, in an administrator
+  PowerShell (use your adapter's name from `Get-NetAdapter`):
+  `Set-DnsClientServerAddress -InterfaceAlias "Wi-Fi" -ServerAddresses 1.1.1.1,1.0.0.1`.
+  Your IP address stays the same, so an exchange session or IP allowlist keeps working.
+- **Alternative: a VPN.** Pick a country your exchange serves. Your IP address
+  changes with the server, which can trip exchange login checks.
+
+Whether getting around a provider's block is allowed where you live is your call.
 
 ## The eleven
 
@@ -187,7 +212,9 @@ matters against your broker before you act on it.
 **Day-trading rules.** FINRA removed the $25,000 pattern-day-trader minimum
 on June 4, 2026 (Regulatory Notice 26-10), and brokers may phase the change
 in until October 20, 2027, so yours may still apply the old rule. If it does,
-set `"pdt_guard": true` and `/trader-risk` counts your day trades.
+set `"pdt_guard": true` and `/trader-risk` counts your day trades. (This applies
+to the equities version only: Spot crypto has no pattern-day-trader rule, and the
+crypto config drops `pdt_guard`.)
 
 **Congress's trades are public, not inside information.** Members must disclose
 trades over $1,000 within 45 days (the STOCK Act). The Pelosi skill reads those

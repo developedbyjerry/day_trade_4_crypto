@@ -1,7 +1,7 @@
 {
   "$schema": "https://anthropic.com/claude-code/marketplace.schema.json",
   "name": "day-trader-skill",
-  "description": "The Day Trader skill pack for Claude: the Trader skill v2",
+  "description": "The Day Trader skill pack for Claude, re-platformed for 24/7 crypto",
   "owner": {
     "name": "Jake Schincariol",
     "url": "https://opusjake.ai"
@@ -9,10 +9,10 @@
   "plugins": [
     {
       "name": "day-trader-skill",
-      "description": "Eleven Claude skills for day trading: a chart scanner, a news monitor, an entry timer, an exit planner, a time machine that replays 10,000 sessions, a risk manager, a budget manager, an order executor (paper by default, never without your yes), price alerts, an earnings analyst and a Pelosi tracker.",
+      "description": "Eleven Claude skills for 24/7 crypto day trading on Binance USDT Spot (1x, long only): a chart scanner, a news monitor, an entry timer, an exit planner, a time machine that replays 10,000 runs of a trade, a risk manager, a budget manager, an order executor (paper by default, never without your yes), price alerts, and two context skills (a Proxy Equity analyst and a Pelosi tracker).",
       "source": "./",
       "category": "productivity",
-      "homepage": "https://github.com/Jakeschincariol/day-trader-skill"
+      "homepage": "https://github.com/developedbyjerry/day_trade_4_crypto"
     }
   ]
 }

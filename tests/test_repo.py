@@ -5,15 +5,16 @@ import unittest
 
 from _load import ROOT
 
-# v2, the day-trading pack: the eleven folders the reel's repo card shows
+# the eleven skill folders (names kept from the equities version)
 SKILLS = ["trader-scanner", "trader-news", "trader-entry", "trader-exit", "trader-timemachine",
           "trader-risk", "trader-budget", "trader-broker", "trader-alerts", "trader-analyst",
           "trader-pelosi"]
-ABOUT = ("11 Claude skills for day trading: scan thousands of charts, track breaking news, time every "
-         "entry and exit, and replay every outcome before you risk a dollar.")
+REPO = "developedbyjerry/day_trade_4_crypto"
+ABOUT = ("11 Claude skills for 24/7 crypto day trading, 1x long Spot on Binance USDT pairs: scan the liquid "
+         "pairs, track breaking news, time every entry and exit, and replay every outcome before you risk a dollar.")
 # skills on the way to an order carry the safety block
 ORDER_PATH = ["trader-scanner", "trader-entry", "trader-exit", "trader-timemachine", "trader-budget",
-              "trader-pelosi", "trader-risk", "trader-broker", "trader-alerts"]
+              "trader-risk", "trader-broker", "trader-alerts"]
 V1_ONLY = ["trader-copycat", "trader-screener", "trader-tax", "trader-rebalance"]
 
 
@@ -38,9 +39,17 @@ class Repo(unittest.TestCase):
                        if os.path.isfile(os.path.join(ROOT, d, "SKILL.md")))
         self.assertEqual(found, sorted(SKILLS))
 
-    def test_root_matches_the_reel(self):
-        root = sorted(d for d in os.listdir(ROOT) if not d.startswith(".git"))
-        self.assertEqual(root, sorted([".claude-plugin", "LICENSE", "README.md", "tests"] + SKILLS))
+    def test_root_is_an_exact_allowlist(self):
+        # .git* and Claude Code's local .claude folder (worktrees, settings) are not part of the repo
+        root = sorted(d for d in os.listdir(ROOT) if not d.startswith(".git") and d != ".claude")
+        self.assertEqual(root, sorted([".claude-plugin", "AGENTS.md", "GLOSSARY.md", "LICENSE", "README.md",
+                                       "docs", "intent", "tests"] + SKILLS))
+
+    def test_skill_md_lives_only_in_the_eleven_folders(self):
+        for base, dirs, files in os.walk(ROOT):
+            dirs[:] = [d for d in dirs if d not in (".git", ".claude", "__pycache__")]
+            if "SKILL.md" in files:
+                self.assertIn(os.path.relpath(base, ROOT), SKILLS)
 
     def test_frontmatter_name_and_description(self):
         for s in SKILLS:
@@ -63,19 +72,24 @@ class Repo(unittest.TestCase):
         self.assertEqual(plugin["name"], "day-trader-skill")
         self.assertEqual(plugin["skills"], "./")
         self.assertEqual(plugin["description"], ABOUT)
+        self.assertEqual(plugin["repository"], "https://github.com/" + REPO)
+        self.assertEqual(plugin["homepage"], "https://github.com/" + REPO)
         with open(os.path.join(ROOT, ".claude-plugin", "marketplace.json")) as fh:
             market = json.load(fh)
         self.assertEqual(market["name"], "day-trader-skill")
         self.assertEqual(market["plugins"][0]["name"], "day-trader-skill")
+        self.assertEqual(market["plugins"][0]["homepage"], "https://github.com/" + REPO)
+        self.assertIn("crypto", market["plugins"][0]["description"])
 
     def test_readme_carries_the_reel_copy(self):
         with open(os.path.join(ROOT, "README.md"), encoding="utf-8") as fh:
             readme = " ".join(fh.read().split())
         self.assertTrue(readme.startswith("# The Day Trader skill"))
         for line in (ABOUT,
-                     "https://github.com/Jakeschincariol/day-trader-skill install skill",
-                     "/plugin marketplace add Jakeschincariol/day-trader-skill",
+                     "https://github.com/%s install skill" % REPO,
+                     "/plugin marketplace add " + REPO,
                      "/plugin install day-trader-skill@day-trader-skill",
+                     "## Network", "1.1.1.1", "equities-v2",
                      "## Fine print"):
             self.assertIn(line, readme)
         for s in SKILLS:
@@ -118,15 +132,33 @@ class Repo(unittest.TestCase):
                     else:
                         self.assertNotIn(bad, src, "%s/%s" % (s, f))
 
-    def test_day_trading_limits_ship_in_the_example_config(self):
+    def test_crypto_limits_ship_in_the_example_config(self):
         with open(os.path.join(ROOT, "trader-budget", "config.example.json")) as fh:
             cfg = json.load(fh)
-        for k in ("max_loss_per_trade_usd", "max_daily_loss_usd", "max_trades_per_day",
-                  "min_reward_risk", "require_stop", "no_entries_after", "flat_by"):
-            self.assertIn(k, cfg, k)
+        # limits are in USDT, the only quote currency
+        self.assertEqual({k: cfg.get(k) for k in ("max_order_usdt", "min_order_usdt", "max_loss_per_trade_usdt",
+                                                  "max_daily_loss_usdt")},
+                         {"max_order_usdt": 4000, "min_order_usdt": 5, "max_loss_per_trade_usdt": 50,
+                          "max_daily_loss_usdt": 150})
+        self.assertEqual(cfg["max_trades_per_day"], 3)
+        self.assertEqual(cfg["min_reward_risk"], 1.0)
+        self.assertEqual(cfg["max_hold_minutes"], 480)
+        self.assertEqual((cfg["taker_fee_pct"], cfg["maker_fee_pct"]), (0.10, 0.10))
+        self.assertIn("slippage_pct", cfg)
+        self.assertIn("entry_buffer_pct", cfg)
+        self.assertEqual((cfg["top_n"], cfg["min_24h_volume_usdt"]), (25, 50000000))
+        self.assertEqual(cfg["broker"], "binance")
+        # 24/7: quiet hours are off unless the trader sets them
+        self.assertIsNone(cfg.get("no_entries_before"))
+        self.assertIsNone(cfg.get("no_entries_after"))
+        for gone in ("max_order_usd", "min_order_usd", "max_loss_per_trade_usd", "max_daily_loss_usd",
+                     "fractional", "flat_by", "pdt_guard"):
+            self.assertNotIn(gone, cfg, gone)
+        # long-only Spot with a stop, always (ADR 0002)
         self.assertIs(cfg["require_stop"], True)
         self.assertIs(cfg.get("allow_short", False), False)
         self.assertIs(cfg.get("allow_margin", False), False)
+        self.assertIs(cfg.get("allow_options", False), False)
 
     def test_paper_trading_is_the_default(self):
         with open(os.path.join(ROOT, "trader-budget", "config.example.json")) as fh:
