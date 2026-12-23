@@ -4,12 +4,12 @@ description: >-
   The Pelosi Tracker, context only. Shows which members of Congress disclosed
   trades in crypto or the Proxy Equities (COIN, MSTR, MARA, RIOT, HOOD, IBIT,
   FBTC, ETHA), as political and institutional context for Spot crypto trades.
-  Watches the stock trades members of Congress must
+  Reads the trades members of Congress must
   disclose under the STOCK Act: reads the House Clerk's public Periodic
   Transaction Reports (PTRs) as soon as they are posted, alerts once per new
   filing, and turns each PDF into clean rows (who, owner, stock, ticker,
   buy or sell, options strike and expiry, trade date, amount range, how many
-  days it took to disclose). Flags trades in stocks you hold. Senate reports
+  days it took to disclose), keeping only crypto and Proxy Equity rows. Senate reports
   are covered by a documented manual route. Use when the user says "what is
   Pelosi buying", "track Nancy Pelosi", "Congress trades", "politician stock
   trades", "did any congressman buy bitcoin or Coinbase", "alert me when
@@ -28,8 +28,8 @@ moment a new report appears, and reads the report for you.
 report is filtered to crypto rows (asset type CT, or bitcoin, ethereum,
 solana, cardano, XRP, crypto or digital assets named in the asset or its
 description) and Proxy Equity rows; `--all` shows every row. A ticker alone
-never makes a row crypto: COMP on a PTR is Compass the broker, not the
-Compound token. The skill never passes a Pair to `/trader-entry`,
+never makes a row crypto: COMP on a PTR is Compass the broker, not
+Compound. The skill never passes a Pair to `/trader-entry`,
 `/trader-budget` or `/trader-broker`: a disclosure is political and
 institutional context, never a reason to trade.
 
@@ -122,26 +122,6 @@ Filtered, one is left:
 Then: "A small Coinbase buy in a managed trust account, disclosed seven weeks
 later. It is context about sentiment toward crypto, not a signal for BTCUSDT."
 
-## Example: an equities-era alert (`--all`)
-
-```
-NEW Periodic Transaction Report: Hon. Nancy Pelosi (CA11) filed 2026-08-21, doc 20035143
-  - spouse purchase, Bloom Energy Corporation Class A Common Stock (BE): 100 call
-    options, $100 strike, expires 2027-06-17, $1,000,001 - $5,000,000, traded
-    2026-07-24, disclosed 28 days later
-```
-
-The same PTR also shows 10,000 and 5,000 BE shares, a second block of 100 BE
-calls on 07/28, Intel shares and 50 Intel calls ($50 strike, 6/17/27), and a
-private real estate LLC with no ticker. Her other 2026 PTRs: 20033725
-(01/23), 20034836 (06/23, Intel and Uber calls) and 20035553 (10/02, a real
-estate LLC). Then: "This is a public disclosure filed 28 days after the trade.
-It says what Paul Pelosi bought in July, not what anyone will buy next."
-
-If the user wants to act on it: nothing here feeds a trade. A disclosure is
-weeks old and is about stocks, and this pack trades Spot Pairs only. Any Spot
-trade starts from `/trader-scanner` and `/trader-entry` on their own, as it
-would without this report.
 
 ## The Senate: the manual route
 

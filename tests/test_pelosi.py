@@ -222,7 +222,7 @@ class CryptoContext(unittest.TestCase):
 
     def test_a_ptr_with_no_crypto_says_so(self):
         code, out, _ = run(["parse", os.path.join(DIR, "ptr-20035143.txt")])
-        self.assertEqual(code, 1)
+        self.assertEqual(code, 0)   # read fine; nothing crypto in it is an answer, not a failure
         self.assertIn("No crypto or Proxy Equity trades in this PTR (7 other rows", out)
 
     def test_crypto_named_in_the_asset_or_description(self):

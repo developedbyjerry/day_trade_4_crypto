@@ -366,8 +366,8 @@ def watchlist(args):
 
 
 def crypto_kind(row):
-    """'Proxy Equity', 'crypto' or None. A ticker alone never makes a row crypto: COMP is
-    also a token, but on a PTR it is Compass the broker."""
+    """'Proxy Equity', 'crypto' or None. A ticker alone never makes a row crypto: on a PTR,
+    COMP is Compass the broker, not Compound."""
     if row.get("ticker") in PROXY_EQUITIES:
         return "Proxy Equity"
     if row.get("asset_type") == "CT":
@@ -447,6 +447,20 @@ def render_index(rows):
 
 # ---------------------------------------------------------------- CLI
 
+def _all_flag(p):
+    p.add_argument("--all", action="store_true", help="every row, not only crypto and Proxy Equities")
+
+
+def _shown(report, args):
+    """What the user asked to see: crypto and Proxy Equity rows, or every row with --all."""
+    return report if report is None or args.all else crypto_only(report)
+
+
+def _parsed(report):
+    """0 when the PTR had transaction rows (even if none are crypto), 1 when none were read."""
+    return 0 if report["rows"] or report.get("other_rows") else 1
+
+
 def _parser():
     ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     sub = ap.add_subparsers(dest="cmd")
@@ -474,7 +488,7 @@ def _parser():
                    help="also download and read each new PTR (needs pdftotext)")
     p.add_argument("--pdf-dir", default="trader/state/ptr-pdfs")
     p.add_argument("--tickers", nargs="*", help="flag trades in these tickers")
-    p.add_argument("--all", action="store_true", help="every row, not only crypto and Proxy Equities")
+    _all_flag(p)
     p.add_argument("--portfolio", default="trader/portfolio.json")
 
     p = sub.add_parser("fetch", help="download one PTR PDF and read it")
@@ -483,7 +497,7 @@ def _parser():
     p.add_argument("--filed", help="filing date YYYY-MM-DD if known")
     p.add_argument("--pdf-dir", default="trader/state/ptr-pdfs")
     p.add_argument("--tickers", nargs="*")
-    p.add_argument("--all", action="store_true", help="every row, not only crypto and Proxy Equities")
+    _all_flag(p)
     p.add_argument("--portfolio", default="trader/portfolio.json")
     p.add_argument("--json", action="store_true")
 
@@ -491,7 +505,7 @@ def _parser():
     p.add_argument("text_file")
     p.add_argument("--filed", help="filing date YYYY-MM-DD (else read from the signature)")
     p.add_argument("--tickers", nargs="*")
-    p.add_argument("--all", action="store_true", help="every row, not only crypto and Proxy Equities")
+    _all_flag(p)
     p.add_argument("--portfolio", default="trader/portfolio.json")
     p.add_argument("--json", action="store_true")
     return ap
@@ -531,13 +545,12 @@ def _run(args):
     if args.cmd == "parse":
         with open(args.text_file, encoding="utf-8", errors="replace") as fh:
             report = parse_ptr_text(fh.read(), filed=args.filed)
-        if not args.all:
-            report = crypto_only(report)
+        report = _shown(report, args)
         if args.json:
             print(json.dumps(report, indent=2))
         else:
             sys.stdout.write(render_report(report, watchlist(args)))
-        return 0 if report["rows"] else 1
+        return _parsed(report)
 
     if args.cmd == "fetch":
         path, report = _fetch_and_read(args.doc_id, args.year, args.pdf_dir, args.filed)
@@ -545,13 +558,12 @@ def _run(args):
             print("Saved %s. pdftotext is not installed, so read the PDF directly "
                   "(Claude can open it), or install poppler (brew install poppler)." % path)
             return 0
-        if not args.all:
-            report = crypto_only(report)
+        report = _shown(report, args)
         if args.json:
             print(json.dumps(report, indent=2))
         else:
             sys.stdout.write(render_report(report, watchlist(args)))
-        return 0 if report["rows"] else 1
+        return _parsed(report)
 
     rows = load_index(args.year, args.offline)
     if args.cmd == "new" and not args.offline:
@@ -584,8 +596,7 @@ def _run(args):
             if r["type"] != "P":
                 continue
             path, report = _fetch_and_read(r["doc_id"], r["year"], args.pdf_dir, r["filed"])
-            if report is not None and not args.all:
-                report = crypto_only(report)
+            report = _shown(report, args)
             reports.append({"filing": r, "pdf": path, "report": report})
     if args.json:
         print(json.dumps({"new": fresh, "reports": reports}, indent=2))

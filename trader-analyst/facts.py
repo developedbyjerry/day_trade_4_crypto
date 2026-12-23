@@ -278,7 +278,9 @@ def analyse(companyfacts, quarters=6, name=None):
     if "eps_diluted" in ttm:
         ttm["eps_diluted"] = round(ttm["eps_diluted"], 2)
     # a spot ETF trust (IBIT, FBTC, ETHA) reports no revenue and no EPS, only what its coins did
-    trust = bool(rows) and all(r["revenue"] is None and r["eps_diluted"] is None for r in rows)
+    gaap = companyfacts.get("facts", {}).get("us-gaap", {})
+    trust = (bool(rows) and all(r["revenue"] is None and r["eps_diluted"] is None for r in rows)
+             and not any(k.startswith("EarningsPerShare") for k in gaap))
     return {"entity": name or companyfacts.get("entityName"),
             "cik": str(companyfacts.get("cik", "")).zfill(10),
             "kind": "trust" if trust else "company",

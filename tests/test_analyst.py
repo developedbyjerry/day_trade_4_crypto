@@ -192,6 +192,13 @@ class ProxyEquities(unittest.TestCase):
         self.assertNotIn("What changed", out)   # growth rates on coin price moves would mislead
         self.assertIn("Latest 10-Q: period 2026-09-30", out)
 
+    def test_a_company_whose_revenue_concept_we_miss_is_still_a_company(self):
+        cf = companyfacts("0001679788")
+        gaap = cf["facts"]["us-gaap"]
+        gaap["SomeOtherRevenueConcept"] = gaap.pop("Revenues")
+        gaap["EarningsPerShareDilutedAlt"] = gaap.pop("EarningsPerShareDiluted")
+        self.assertEqual(facts.analyse(cf, quarters=4)["kind"], "company")
+
 
 if __name__ == "__main__":
     unittest.main()

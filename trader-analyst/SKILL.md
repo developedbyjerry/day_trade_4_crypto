@@ -102,9 +102,10 @@ email. It refuses to call SEC without one.
    margins, one on anything unusual (a one-off, a derived quarter, data that
    lags), and the links. Plain words, real numbers, no adjectives the numbers
    do not support.
-4. If the next report falls inside the planned trade (an overnight hold, or a
-   report before the open), say it before `/trader-exit` sets the stop: a stop
-   does not protect against a gap, the stock can open past it.
+4. If a Proxy Equity reports while a Spot trade is planned or open (Coinbase
+   and MicroStrategy results can move crypto sentiment), say so as context.
+   It changes nothing about the trade: the Spot plan, its stop and its Max
+   Hold come from `/trader-entry` and `/trader-exit` alone.
 
 ## Example: Coinbase and a bitcoin ETF
 
@@ -119,22 +120,6 @@ that says trading activity is lower, not where bitcoin goes next."
 Net income for Q3 2026 was $18.52B, which is the bitcoin it holds rising in
 value that quarter; the tool says so and gives the 10-Q link.
 
-## Example: the equities-era stock
-
-`facts.py TSLA` (run 2026-10-20): quarter ending 2026-06-30 (Q2 2026),
-revenue $28.24B, +25.5% against a year earlier, net income $1.11B (-4.9%),
-diluted EPS $0.32 (-3.0%); gross margin 16.8% (-4.3 points on the quarter
-before), operating margin 1.4%; last four quarters $103.6B revenue and $1.08
-EPS. The tool flags that net income is above operating income, so gains
-outside the business are inside it. Latest 10-Q filed 2026-07-23. Monday's
-headlines said Tesla reports this week, so the summary ends: "The next report
-is days away. A day trade that closes before the bell is not exposed to it;
-anything held overnight is."
-
-`facts.py AAPL` (2026-10-13): revenue $109.42B, +16.4% against a year
-earlier, diluted EPS $2.02 (+28.7%). For Coca-Cola the tool noted that SEC's
-facts stopped at 2026-04-03 while the 10-Q for 2026-07-03 was already filed,
-so the summary read that 10-Q directly.
 
 ## What it never does
 
