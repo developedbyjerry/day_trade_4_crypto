@@ -41,8 +41,12 @@ The longest a trade may stay open, counted from its entry fill and a whole numbe
 _Avoid_: flat-by time, session close
 
 **Net Risk**:
-What a trade loses if its stop is hit, counting the entry fee, the exit fee and a slippage allowance as well as the price move. Every loss limit and reward-to-risk figure is net.
+What a trade loses if its stop is hit, counting the entry fee, the exit fee and a slippage allowance as well as the price move. The entry fee is counted once, as the Coin it takes from the quantity bought. Every loss limit and reward-to-risk figure is net.
 _Avoid_: risk per share, gross risk
+
+**Net Reward**:
+What a trade gains if its take-profit fills, counting the entry fee and the maker fee on the exit. Reward-to-risk is Net Reward over Net Risk.
+_Avoid_: target profit, gross reward
 
 **Committed Risk**:
 The sum of the Net Risk of every trade entered on a Trading Day. It is what the daily loss limit measures, and it stays with the entry day even when the trade closes later.

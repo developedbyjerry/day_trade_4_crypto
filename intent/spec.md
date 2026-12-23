@@ -1,6 +1,6 @@
 # Spec: crypto day-trader re-platforming
 
-Status: agreed 2026-12-23. Source intent: [intent.md](intent.md). Vocabulary: [GLOSSARY.md](../GLOSSARY.md). Decisions with lasting trade-offs: [ADR 0001](../docs/adr/0001-shared-code-is-copied-per-skill.md), [ADR 0002](../docs/adr/0002-spot-long-only-no-perps.md), [ADR 0003](../docs/adr/0003-binance-opoco-via-official-mcp.md), [ADR 0004](../docs/adr/0004-decimal-numbers-and-decimal-strings.md), [ADR 0005](../docs/adr/0005-moments-are-utc-milliseconds.md), [ADR 0006](../docs/adr/0006-a-bar-is-closed-by-time-and-never-invented.md).
+Status: agreed 2026-12-23. Source intent: [intent.md](intent.md). Vocabulary: [GLOSSARY.md](../GLOSSARY.md). Decisions with lasting trade-offs: [ADR 0001](../docs/adr/0001-shared-code-is-copied-per-skill.md), [ADR 0002](../docs/adr/0002-spot-long-only-no-perps.md), [ADR 0003](../docs/adr/0003-binance-opoco-via-official-mcp.md), [ADR 0004](../docs/adr/0004-decimal-numbers-and-decimal-strings.md), [ADR 0005](../docs/adr/0005-moments-are-utc-milliseconds.md), [ADR 0006](../docs/adr/0006-a-bar-is-closed-by-time-and-never-invented.md), [ADR 0007](../docs/adr/0007-net-risk-is-computed-and-sized-in-one-block.md).
 
 Capitalised terms (Trading Day, Pair, Net Risk, Order List, and so on) are used exactly as `GLOSSARY.md` defines them.
 
@@ -105,9 +105,9 @@ Decided in issue #20 (ADR 0004). Vocabulary: **Decimal String** in `GLOSSARY.md`
 - **In `trader/` files**: prices, quantities and USDT amounts are written as **Decimal Strings** (`"64250.01"`, `"0.00150"`), in the plain decimal notation Binance's API uses. Counts, minutes and timestamps stay JSON integers. A file that carries a JSON number where a Decimal String belongs is refused with a one-line message. The one exception is `trader/config.json`: people edit it by hand, so it keeps plain JSON numbers (`"budget": 5000`, `"taker_fee_pct": 0.10`), read through the same parser.
 - **Writing**: the `precision` block also owns the writer, which formats with `format(x, "f")` (never `str(x)`, which writes `0.00000001` as `1E-8`). Scripts turn a `Decimal` into a Decimal String only through it, because `json.dumps` cannot write a `Decimal`.
 - **Ticks and steps**: read live as strings from `exchangeInfo` (`"0.01000000"`). A value is aligned when it is an exact multiple of its tick or step (`x % tick == 0` in `Decimal`), which also covers a tick that is not a power of ten.
-- **Rounding**: quantities always round down to the step. Prices round to the tick in a direction the caller names on every call (the block has no default), so each rule states whether it rounds toward the worse case. The Net Risk interface (#25) and `trader-exit`'s plan (#8) pick the direction for each price.
+- **Rounding**: quantities always round down to the step. Prices round to the tick in a direction the caller names on every call (the block has no default), so each rule states whether it rounds toward the worse case. Each Order List price rounds toward the worse case for the trade (**Money: Net Risk**): the `net-risk` block's `entry_limit` rounds the entry limit up, and `trader-exit` (#8) names down for the stop and the take-profit.
 - **Canonical form**: once rounded, a price is written with exactly the decimal places of its tick and a quantity with exactly those of its step, counted on the normalized value (`max(0, -tick.normalize().as_tuple().exponent)`, so `"0.01000000"` gives 2 and `"10.00000000"` gives 0), in fixed-point notation with no exponent (BTCUSDT: price `"64250.01"`, quantity `"0.00150"`; a step of `"10.00000000"` gives `"1230"`). The canonical form is what goes into `trader/orders.json`, the Fingerprint and the broker, so one order has one spelling (the Fingerprint's fields are #28's to decide). `trader-risk`'s tick and step check blocks a value that is not in canonical form (`"0.0015"` on BTCUSDT is aligned but not canonical).
-- **USDT amounts** (Net Risk, net reward, cash, fees, profit and loss) have no tick. They stay unrounded through the arithmetic, and a limit compares the unrounded value whenever it is computed in the same run. They are written to `trader/` files at 8 decimal places (`ROUND_HALF_EVEN`, our choice; 8 places is Binance's balance precision) and shown to the user at 2 decimal places (`ROUND_HALF_UP`). A limit that reads stored figures back, such as Committed Risk summed from earlier entries, uses the stored 8-place values. A fee taken in the Coin follows **Money: Net Risk**: the quantity received rounds down to the step, so the fee is what is left over and never understated.
+- **USDT amounts** (Net Risk, Net Reward, cash, fees, profit and loss) have no tick. They stay unrounded through the arithmetic, and a limit compares the unrounded value whenever it is computed in the same run. They are written to `trader/` files at 8 decimal places (`ROUND_HALF_EVEN`, our choice; 8 places is Binance's balance precision) and shown to the user at 2 decimal places (`ROUND_HALF_UP`). A limit that reads stored figures back, such as Committed Risk summed from earlier entries, uses the stored 8-place values. A fee taken in the Coin follows **Money: Net Risk**: the quantity received rounds down to the step, so the fee is what is left over and never understated.
 - **Context**: blocks use the default `decimal` context (28 significant digits) and never change it; a script may not change the global context either. Addition, subtraction and multiplication of values at Binance's precision stay well inside 28 significant digits and are exact. Division (fee and percentage conversions, sizing) rounds at the 28th digit, so a result that must stay within a limit is checked after it is rounded to its step or tick, and sizing steps down one step when the check fails.
 
 ## Config (`trader/config.json`, shipped as `trader-budget/config.example.json`)
@@ -130,7 +130,7 @@ Renamed (the pack is USDT-only, so the name says the unit): `max_order_usdt`, `m
 | `max_hold_minutes` | 480 | must be a multiple of 5 |
 | `no_entries_before` / `no_entries_after` | null | optional quiet hours, UTC `HH:MM` |
 | `taker_fee_pct` / `maker_fee_pct` | 0.10 / 0.10 | "confirm on your Binance fee page" |
-| `slippage_pct` | set at build time | applied to market-trigger stop fills and to the entry buffer |
+| `slippage_pct` | set at build time | applied to market-trigger stop fills (Net Risk and the fill rules); the entry's room above the trigger is `entry_buffer_pct` |
 | `entry_buffer_pct` | set at build time | how far above the trigger the all-or-nothing entry limit sits |
 | `top_n` | 25 | scanner |
 | `min_24h_volume_usdt` | 50000000 | scanner |
@@ -144,14 +144,75 @@ Removed: `fractional` (always fractional, to the step), `flat_by`, `pdt_guard`.
 
 ## Money: Net Risk
 
-For a long entry at worst-case limit price `E`, stop `S`, quantity `q` (after rounding down to the step):
+Decided in issue #25 (ADR 0007). Vocabulary: **Net Risk** and **Net Reward** in `GLOSSARY.md`.
 
-- entry fee = `q * E * taker_fee_pct`
-- exit at the stop = `q_net * S * (1 - slippage_pct)`, where `q_net = q * (1 - taker_fee_pct)` rounded down to the step (the fee is taken from the coin bought, and BNB fee payment is off)
-- exit fee = exit value * `taker_fee_pct`
-- **Net Risk** = cost of entry (including fee) minus net proceeds at the stop.
+### Formula
 
-Reward is computed the same way at the take-profit, using `maker_fee_pct` and no slippage (it is a maker limit). `min_reward_risk` compares net reward to Net Risk. Budget sizing picks the largest step-rounded `q` whose Net Risk is at most `max_loss_per_trade_usdt`, and also within the cash, position and order limits. It blocks if that `q` is under `minQty` or the notional is under `minNotional`. Every dollar figure shown on the way to an order is net.
+For a long entry at limit price `E` (the worst case: the all-or-nothing buy never fills above it), stop `S`, take-profit `T` and quantity `q` (on the step). Percentages are the config's, so `taker = taker_fee_pct / 100` and so on:
+
+- **Entry**: the buy costs `q * E` USDT. The entry fee is taken from the Coin bought (BNB fee payment is off), so the exit quantity is `q_net = q * (1 - taker)` rounded down to the step. The entry fee shown is `(q - q_net) * E`: it includes the step remainder, so it is never understated (**Numbers**). The fee is not also added to the USDT cost: counting it there as well would count it twice.
+- **Stop**: proceeds `q_net * S * (1 - slippage) * (1 - taker)`. The stop is a market-trigger sell, so it pays slippage and the taker fee, taken in USDT.
+- **Take-profit**: proceeds `q_net * T * (1 - maker)`. It is a maker limit, so no slippage.
+- **Net Risk** = `q * E` minus the stop proceeds. **Net Reward** = the take-profit proceeds minus `q * E`. Reward-to-risk = Net Reward / Net Risk, compared with `min_reward_risk`.
+
+Net Risk rises with every step added to `q` (the stop's net price is below `E`, and `q_net` grows by at most one step per step of `q`), so there is exactly one largest `q` under a cap. Every dollar figure shown on the way to an order is net.
+
+### Block
+
+`net-risk`, a pure Shared Block (no I/O, no clock). It uses `precision` and `errors`, so every script that carries it carries those too. Carried by `trader-exit` (#8, which creates it), `trader-budget` (#10) and `trader-risk` (#11). The broker and the Time Machine do not carry it: they record and score fills through the fill rules (#27), and where each trade's Net Risk figure is stored is #26's.
+
+### Interface
+
+Three functions, one shape out.
+
+- `entry_limit(trigger, filters, costs)`: the all-or-nothing buy's limit, `trigger * (1 + entry_buffer_pct / 100)` rounded **up** to the tick. The exit planner and the budget both need it, so it is computed once.
+- `assess(entry, stop, take_profit, qty, filters, costs)`: the trade at one quantity. The exit planner (to show a plan) and the risk check (to check an Order List) call it.
+- `size(entry, stop, take_profit, filters, costs, max_loss_usdt, max_spend_usdt)`: the trade at the largest `q` with Net Risk at most `max_loss_usdt`, cost `q * E` at most `max_spend_usdt`, and `q` at most `max_qty`. The budget calls it. `max_spend_usdt` is the smallest of the budget's own spend limits (cash after the buffer, position, `max_order_usdt`): which of those binds is the budget's to say, so the block takes one figure. Sizing to `max_loss_per_trade_usdt` lives here, not in the budget, because Net Risk is not linear in `q` (the exit quantity is rounded down to the step): dividing the cap by a per-unit risk can overshoot it, so the block searches with the same formula `assess` uses and steps down until every cap holds (**Numbers**, Context).
+
+Inputs, all `Decimal` (the `precision` parser's output, never a float):
+
+- **Prices** `entry`, `stop`, `take_profit`, already on the tick. A price off the tick raises `BlockError`: the block computes on the exact prices that go into the Order List, never on a value it rounded itself. Each price rounds toward the worse case for the trade: the entry limit **up** (`entry_limit`), the stop **down** and the take-profit **down** (`trader-exit`, #8, through `precision`). So rounding never makes a trade look safer or richer than the plan.
+- **Shape**: `0 < stop < entry < take_profit`, else `BlockError` (long only, a stop always present). `qty` must be on the step and not negative.
+- **`filters`**: a `dict` of the Pair's `exchangeInfo` values: `tick`, `step`, `min_qty`, `max_qty`, `min_notional`. `max_qty` is the smaller of `LOT_SIZE.maxQty` and a non-zero `MARKET_LOT_SIZE.maxQty`, because the stop fills as a market order. Reading `exchangeInfo` into this `dict` belongs to the fetch interface (#29).
+- **`costs`**: a `dict` of the four config percentages under their config names: `taker_fee_pct`, `maker_fee_pct`, `slippage_pct`, `entry_buffer_pct` (`0.10` means 0.10%). Each must be at least 0 and below 100, else `BlockError`. The block divides by 100, so no caller does.
+- **Caps** `max_loss_usdt` and `max_spend_usdt`: USDT amounts above zero, else `BlockError`.
+
+Output, the **trade**: a plain `dict`. USDT amounts stay unrounded (**Numbers**, USDT amounts):
+
+| key | value |
+| --- | --- |
+| `qty` | `q`, on the step |
+| `exit_qty` | `q_net`, what the exit legs will sell |
+| `cost` | `q * E` |
+| `entry_fee` | `(q - q_net) * E` |
+| `stop_proceeds`, `stop_fee`, `stop_slippage` | the stop exit's net USDT, its taker fee, and its slippage allowance in USDT |
+| `tp_proceeds`, `tp_fee` | the take-profit's net USDT and its maker fee |
+| `net_risk`, `net_reward` | as in the formula |
+| `reward_risk` | Net Reward / Net Risk, a `Decimal`; `None` when `qty` is 0. Net Risk is above zero whenever `qty` is (`q_net <= q` and `S < E`), so there is no other zero to divide by |
+| `failures` | a list of venue-filter codes this trade fails, empty when it would pass (below) |
+| `bound_by` | `size` only: `"max_loss"`, `"max_spend"` or `"max_qty"`, the cap that stopped the search |
+
+`size` never raises because the trade is too small: it returns the largest `q` (possibly 0) with its `failures`, so the budget can say why it blocks and the risk check names the same code.
+
+### Venue filters, with headroom on the exit legs
+
+The OPOCO exit legs are checked by Binance only after the entry fills, against `q_net`, and a leg that fails is rejected silently, leaving the Coin without exits (issue #22). Their checks therefore carry a fixed headroom of 10% (`MIN_HEADROOM = Decimal("0.10")`, inside the block, not config, so no config can loosen it), against an actual fee rate above the configured one and against Binance using a reference price other than the stop for the stop leg's notional (undocumented). The entry checks are exact: Binance refuses a failing buy when it is sent, so nothing is left unprotected. `failures` codes, in this order:
+
+- `entry_min_qty`: `q < min_qty` (also when `q` is 0)
+- `entry_max_qty`: `q > max_qty` (only an `assess` of a hand-made quantity can fail it; `size` caps `q` there)
+- `entry_min_notional`: `q * E < min_notional`
+- `exit_min_qty`: `q_net < min_qty * (1 + MIN_HEADROOM)`
+- `exit_min_notional`: `q_net * S < min_notional * (1 + MIN_HEADROOM)`, at the stop price before slippage, which is the price the leg is placed at; the headroom covers a fill or reference price below it. The stop leg is the binding one: the take-profit's notional is higher, since `T > S`.
+
+`size` does not raise `q` to clear a failure: a trade whose capped `q` fails is too small for the venue at this risk, and the budget blocks it.
+
+### Not in the block
+
+- Which spend limit binds, `min_order_usdt`, and cash and position bookkeeping: `trader-budget` (#10) and `trader-risk` (#11).
+- Anything that needs a live price: take-profit above the last price above the stop, the take-profit inside `PERCENT_PRICE_BY_SIDE`, price freshness, and open-order counts (`MAX_NUM_ORDERS`, `MAX_NUM_ALGO_ORDERS`, `MAX_NUM_ORDER_LISTS`). These are risk-check rules (#11, and the risk rules table on the wayfinder).
+- Where a trade's Net Risk figure is stored and summed into Committed Risk (#26). The risk check recomputes it with `assess` from the Order List's own fields, so there is one formula.
+- Fills, realized results and the Max Hold exit: the fill rules (#27).
+- Rounding the stop and take-profit to the tick: `trader-exit` (#8) through `precision`, in the directions above.
 
 ## Daily accounting
 
@@ -171,7 +232,7 @@ Same bar-by-bar behaviour on 5-minute Binance klines, anchored to the Opening Ra
 
 ## Exit planner (`trader-exit`)
 
-Writes the plan: stop, take-profit, `max_hold_minutes`. Prices are rounded to the Pair's tick, and figures are net of fees and slippage. The plan's exits become the Order List's legs. There is no `flat_by`.
+Writes the plan: stop, take-profit, `max_hold_minutes`. Prices are rounded to the Pair's tick (stop and take-profit down, **Money: Net Risk**), and figures are net of fees and slippage, from the `net-risk` block, which this slice creates. The plan's exits become the Order List's legs. There is no `flat_by`.
 
 ## Time Machine (`trader-timemachine`)
 
@@ -184,13 +245,13 @@ Writes the plan: stop, take-profit, `max_hold_minutes`. Prices are rounded to th
 
 ## Budget (`trader-budget`)
 
-Sizes by Net Risk as above and writes one proposed Order List to `trader/orders.json`.
+Sizes with the `net-risk` block's `size` (**Money: Net Risk**), passing the smallest of its spend limits as `max_spend_usdt`, and writes one proposed Order List to `trader/orders.json`. It blocks when the sized trade has any `failures`, or its cost is under `min_order_usdt`.
 
 ## Order List (the unit of every trade)
 
 One Binance OPOCO order list (`POST /api/v3/orderList/opoco` semantics):
 
-- **Working**: BUY `LIMIT`, price = trigger price plus `entry_buffer_pct`, rounded to the tick. All or nothing (`FOK`), so the exits never protect a partial fill. *Verify before building*: Binance accepts `FOK` on an OPOCO working order. If not, stop and decide again; do not substitute silently.
+- **Working**: BUY `LIMIT`, price = trigger price plus `entry_buffer_pct`, rounded up to the tick (`entry_limit`). All or nothing (`FOK`), so the exits never protect a partial fill. *Verify before building*: Binance accepts `FOK` on an OPOCO working order. If not, stop and decide again; do not substitute silently.
 - **Pending**: SELL OCO, above = `LIMIT_MAKER` take-profit, below = `STOP_LOSS` (market trigger). The pending quantity is what the buy actually received after commission, rounded to the step (OPOCO does this; no manual `pendingQuantity`).
 - One **Fingerprint** (SHA-256 of all legs' exact fields plus `max_hold_minutes`) covers the whole Order List. The same function lives in `trader-risk` and `trader-broker` as a shared block.
 - `trader-risk` blocks any Pair whose `exchangeInfo` shows `opoAllowed: false`. It never falls back to an entry without exchange-side exits.
@@ -206,7 +267,7 @@ PASS or BLOCK, per Order List, bound to its Fingerprint. Checks:
 - net `min_reward_risk`
 - quiet hours (if set)
 - cash, buffer, position and order size
-- min notional and min quantity
+- min notional and min quantity: the `net-risk` block's `failures` codes, with headroom on the exit legs (**Money: Net Risk**)
 - tick and step alignment
 - `opoAllowed`
 - a stop always present
