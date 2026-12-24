@@ -12,10 +12,10 @@
 > (and the `equities` branch, named apart so git refs stay unambiguous).
 
 Free, MIT, no signup, no API key. The tools are plain Python that read free
-public data: Yahoo Finance charts, Nasdaq Trader's symbol lists, SEC EDGAR
-and the House Clerk.
+public data: Binance market data, Yahoo Finance charts, SEC EDGAR and the
+House Clerk.
 
-One scans thousands of charts for setups. Another tracks breaking news on
+One scans the charts for setups. Another tracks breaking news on
 every stock you watch. One watches a setup bar by bar and tells you the moment
 to get in, and another sets your stop and your target before you do. And the
 craziest one is the Time Machine: before you risk a dollar, it replays the
@@ -86,7 +86,7 @@ Whether getting around a provider's block is allowed where you live is your call
 
 | command | job | what it does |
 | --- | --- | --- |
-| `/trader-scanner` | Chart Scanner | Scans thousands of charts for setups: opening-range breakouts, flags, oversold bounces. |
+| `/trader-scanner` | Chart Scanner | Scans Binance USDT Pairs for setups: Opening Range breakouts at the New York open, flags, oversold bounces. |
 | `/trader-news` | News Monitor | Tracks breaking news on every stock you watch and flags what moves it. |
 | `/trader-entry` | Entry Timer | Watches a setup bar by bar and tells you the moment to get in. |
 | `/trader-exit` | Exit Planner | Sets your stop and your target before you enter, so you know when to get out. |
@@ -151,9 +151,8 @@ All standard-library Python. The data tools read public endpoints and are
 polite about it.
 
 ```bash
-python3 trader-scanner/scan.py universe                                # ~5,900 US stocks, Nasdaq Trader
-python3 trader-scanner/scan.py daily                                   # pre-market setups, whole universe
-python3 trader-scanner/scan.py orb --at 10:15                          # opening-range breakouts so far
+python3 trader-scanner/scan.py daily                                   # daily setups on the core five Pairs
+python3 trader-scanner/scan.py orb                                     # Opening Range breakouts so far
 python3 trader-news/news.py --tickers TSLA --hours 12                  # headlines, 8-Ks, today's move
 python3 trader-entry/entry.py check TSLA --setup orb                   # waiting / triggered / expired
 python3 trader-entry/entry.py watch TSLA --every 30                    # bar by bar until it triggers
@@ -173,9 +172,11 @@ python3 -m unittest discover -s tests -v
 ```
 
 The tests run offline, on fixtures cut from real data: TSLA's 5-minute bars
-for the 60 days to October 19 2026, the 10:15 AM opening-range scan, Yahoo's
-TSLA headlines that morning, the House Clerk's 2026 index, real PTR text and
-real XBRL facts. They reproduce every number in the example above.
+for the 60 days to October 19 2026, Yahoo's TSLA headlines that morning,
+Binance's bars for the core five Pairs, the House Clerk's 2026 index, real PTR text and
+real XBRL facts. They reproduce the numbers in the example above, except the
+scan in step 1: that one is from the equities version (`equities-v2`), and the
+scanner now reads Binance.
 
 ## Fine print
 

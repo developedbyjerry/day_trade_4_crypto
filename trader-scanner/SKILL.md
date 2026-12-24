@@ -1,194 +1,141 @@
 ---
 name: trader-scanner
 description: >-
-  Chart Scanner. Scans thousands of charts for setups: opening-range
-  breakouts, flags, oversold bounces. Builds the list of US-listed common
-  stocks, ordinary shares and ADRs from Nasdaq Trader's symbol directories,
-  runs a pre-market scan of daily closes (20-day closing-high breakout, bull
-  flag, reclaimed the 20-day average, oversold, oversold bounce) and an
-  intraday opening-range breakout scan on 5-minute bars, then writes
-  trader/watchlist.json for trader-news and trader-entry. Free Yahoo data,
-  bar by bar. Use when the user says "scan the market", "find me setups",
+  Chart Scanner. Scans Binance USDT Pairs for setups: Opening Range breakouts
+  at the New York stock-market open, flags, oversold bounces. Runs an intraday
+  Opening Range scan on closed 5-minute bars and a daily scan of closes, one
+  per Trading Day (20-day closing-high breakout, bull flag, reclaimed the
+  20-day average, oversold, oversold bounce), then writes
+  trader/watchlist.json for trader-news and trader-entry. Free, keyless
+  Binance data. Use when the user says "scan the market", "find me setups",
   "what is breaking out", "opening range breakouts", "scan for bull flags",
-  "oversold stocks", "pre-market scan", "build my watchlist", "what should I
-  look at today", or at the start of a trading day before /trader-news.
-argument-hint: "[universe | daily | orb] [--at HH:MM]"
+  "oversold coins", "build my watchlist", "what should I look at today", or
+  before /trader-news.
+argument-hint: "[orb | daily] [--pairs BTCUSDT,ETHUSDT]"
 ---
 
 # trader-scanner
 
-The Chart Scanner is the first step of a day trade. It reads thousands of
-free charts and lists the ones that match a rule. That is all it does. A scan
-is a list of charts that match a rule, not a list of stocks to buy, and a
-setup on a chart is not a prediction. Most people who day trade lose money;
-the scanner does not change that. It only saves you from flipping through
-5,000 charts by hand.
+The Chart Scanner is the first step of a trade. It reads the charts of the
+core five Pairs (BTCUSDT, ETHUSDT, SOLUSDT, XRPUSDT, ADAUSDT) and lists the
+ones that match a rule. That is all it does. A scan is a list of charts that
+match a rule, not a list of Coins to buy, and a setup on a chart is not a
+prediction. Most people who day trade lose money; the scanner does not change
+that.
 
 `${CLAUDE_SKILL_DIR}` below is this skill's folder (where this SKILL.md lives).
 
 ```bash
-python3 "${CLAUDE_SKILL_DIR}/scan.py" universe                       # -> trader/universe.txt
-python3 "${CLAUDE_SKILL_DIR}/scan.py" daily                          # before the open -> trader/watchlist.json
-python3 "${CLAUDE_SKILL_DIR}/scan.py" daily --symbols TSLA,NVDA,AMD  # or --watchlist FILE, --limit 200
-python3 "${CLAUDE_SKILL_DIR}/scan.py" orb                            # after 9:50 AM ET -> trader/watchlist.json
-python3 "${CLAUDE_SKILL_DIR}/scan.py" orb --at 10:15                 # cut the clock at 10:15 AM ET
-python3 "${CLAUDE_SKILL_DIR}/scan.py" orb --watchlist trader/watchlist.json --json
+python3 "${CLAUDE_SKILL_DIR}/scan.py" orb                              # Opening Range breakouts so far today
+python3 "${CLAUDE_SKILL_DIR}/scan.py" daily                            # setups through the last whole Trading Day
+python3 "${CLAUDE_SKILL_DIR}/scan.py" orb --pairs BTCUSDT,SOLUSDT      # instead of the core five
+python3 "${CLAUDE_SKILL_DIR}/scan.py" orb --now "2026-12-22 15:50Z"    # as it stood at a past moment
 ```
 
-Flags: `--min-price 5` and `--min-volume` (daily 1,000,000, orb 0),
-`--or-minutes 15`, `--max-confirm 200` (orb stage 2),
-`--now "2026-10-19 10:15"` (New York time) to pin the clock, `--offline PATH`
-to read saved Yahoo files, `--no-write`, `--show N`, `--json`. Exit code 0
+Flags: `--pairs`, `--now` (a past moment that says its zone: `Z`, an offset
+like `-05:00`, or ` NY` for New York time), `--offline DIR` (recorded Binance
+answers, needs `--now`), `--out FILE`, `--no-write`, `--json`. Exit code 0
 when the scan found something, 1 when it found nothing or could not run (the
 reason is one plain line).
 
-## What it reads and writes
+## What it writes
 
-| file | what |
-| --- | --- |
-| `trader/universe.txt` | written by `universe`: one `SYMBOL\|Name` a line, read by `daily` and `orb` |
-| `trader/watchlist.json` | written by `daily` and `orb`: `mode`, `as_of`, `universe`, `scanned`, `failed`, `hits[]`. trader-news and trader-entry read `hits[].symbol` |
-| `trader/config.json` | read by `orb`: `no_entries_after` (default 15:30) |
+`trader/watchlist.json`: `mode`, `day` (the Trading Day), `created_ms`,
+`pairs`, `scanned`, `unusable` (each Pair that could not be scanned, and why)
+and `hits[]`. trader-news and trader-entry read `hits[].symbol`. Prices are
+strings, exactly as Binance traded them. Moments are UTC milliseconds. A scan
+that could not run writes nothing, so check the file's `day` before using it.
 
-## The universe
+## The Opening Range breakout scan (`orb`)
 
-`universe` downloads `nasdaqlisted.txt` and `otherlisted.txt` from
-nasdaqtrader.com/dynamic/SymDir and keeps a row when, in this order:
+Crypto never closes, but its volatility still peaks around the New York
+stock-market open. The Opening Range is 09:30 to 09:45 New York time, Monday
+to Friday: 13:30 to 13:45 UTC in summer, 14:30 to 14:45 UTC in winter.
 
-1. It is not a test issue, not an ETF, not NextShares.
-2. It is a plain ticker: 1 to 5 letters, or 1 to 4 letters plus one class
-   letter after a dot (BRK.B). A `$` preferred (ABR$D) is out, and so is a
-   `.U`, `.W` or `.R` suffix (units, warrants, rights).
-3. Out, whatever else the name says: warrants; SPAC units and rights ("Units,
-   each consisting of", "Rights to receive"); notes, ETNs, debentures; a %
-   coupon; "Depositary Shares" that are not American or Global (those carry a
-   preferred).
-4. In: the name calls it common stock, common shares or units, ordinary
-   shares, shares of beneficial interest, ADS / ADR / American or Global
-   depositary shares, or partnership or trust units.
-5. Out: the name still says unit, right, bond, preferred or preference.
-6. In: everything else (plain names like "AMETEK, Inc.").
+1. The range high is the highest high of the three 5-minute bars in the range,
+   the range low the lowest low.
+2. A breakout is the first completed bar after the range that CLOSES above the
+   range high. A wick above it, or a close level with it, is not one. The hit's
+   time is that bar's close.
+3. The scan covers bars up to now, within the same Trading Day (UTC).
 
-On the Oct 19 2026 files this keeps 5,943. The reel said 5,259: that count
-came from an ad hoc filter (names that say common or ordinary, no ADRs). All
-5,259 of those are in this list; the 684 extra are mostly ADRs, closed-end
-funds and partnership units. The Oct 20 files gave 5,942.
+On a weekend it says there is no Opening Range. Stock-market holidays do have
+one, because crypto trades on them. Before the first bar after the range has
+closed (14:50 UTC in winter) it says when to run again.
 
-## The daily scan (before the open)
+A Pair with one of the three range bars missing is listed as not scanned. A
+bar missing later (trading stopped) has no price, so nothing breaks out in it.
 
-Yahoo's spark endpoint returns closes for 20 symbols a request, so 5,942
-symbols take 298 requests. On Oct 20 2026 that took 145 seconds with the
-polite pause (0.3 s). Liquidity comes from the spark meta: last price at
-least `--min-price` and last session's volume at least `--min-volume`. Run it
-before the open or after the close: during the session the volume is the
-day's so far, and today's daily bar is left out until 4:00 PM.
+## The daily scan (`daily`)
 
-The setups are computed from daily closes only (spark has no highs or lows),
-so they are close cousins of the reel's `refs/scan.py`, which used highs and
-lows:
+One bar per Trading Day, 00:00 to 24:00 UTC, so "10 days" is 10 UTC days,
+weekends included. Today's bar is still forming and is left out. The rules use
+closes only:
 
 | setup | the rule on closes |
 | --- | --- |
-| `breakout_20d` | the last close is above every close of the 20 sessions before it |
-| `bull_flag` | up more than 10 % over the 10 sessions before the last 5, then the last 5 closes inside a 5 % range |
+| `breakout_20d` | the last close is above every close of the 20 Trading Days before it |
+| `bull_flag` | up more than 10 % over the 10 Trading Days before the last 5, then the last 5 closes inside a 5 % range |
 | `reclaim_ma20` | the close before was under its 20-day average, the last close is above it |
 | `oversold` | RSI 14 (Wilder) under 30 |
-| `oversold_bounce` | RSI 14 was under 30 yesterday and today closed up |
+| `oversold_bounce` | RSI 14 was under 30 the day before and the last close is up |
 
-A closing-high breakout fires more often than an intraday-high one (KO on
-Oct 16 broke its 20-day closing high, not its 20-day intraday high). Hits are
-listed most traded first (price times volume).
-
-## The opening-range breakout scan (during the session)
-
-The opening range is the first `--or-minutes` (15) of the session: the 9:30,
-9:35 and 9:40 five-minute bars. A hit is the first completed 5-minute bar
-to CLOSE above the range high, at that bar's close time.
-
-1. Stage 1, every symbol: spark closes of today's 5-minute bars, 20 a
-   request. A chart goes on only if a completed bar after the range closed at
-   or above the highest close of the range. That is a necessary condition
-   (the range high is at least every range close), so no breakout is lost.
-2. Stage 2, each candidate: the v8 chart with real highs and lows, one
-   request each. Range high = the highest high of the range bars, range low =
-   the lowest low. On a strong morning most charts are candidates, so stage 2
-   checks at most `--max-confirm` (200) of them, the most traded first (price
-   times volume so far), and prints PARTIAL with the count it skipped.
-   `--max-confirm 0` checks them all.
-
-Timing, live on Tue Oct 20 2026 (a strong morning): 100 liquid names at
-10:01 AM took 35 seconds (5 spark requests, 70 v8 charts, 51 of 91 usable
-charts broke out). The whole universe at 10:03 AM took about 4 minutes (298
-spark requests, then 200 v8 charts): 2,448 usable charts, 1,782 candidates,
-the 200 most traded checked, 119 of those broke out. For a fast answer, scan
-the daily watchlist or a list of names you trade (`--watchlist`, `--symbols`).
-
-A chart is usable only when every 5-minute bar from 9:30 to the cutoff is
-there; a missing bar means a halt or a thin stock. Null closes are dropped,
-a bar off the 5-minute grid (the live tick, like 10:58:07) is dropped, and a
-bar counts only once it is complete (start + 5 minutes). Before 9:50 AM, on a
-weekend or holiday, after the close, or after `no_entries_after` (an expired
-setup) it prints one plain line and writes nothing. The 1:00 PM early closes
-are in the calendar.
+Hits are listed most traded first (USDT volume of the last day). A Pair needs
+30 whole Trading Days in a row, ending yesterday.
 
 ## Data and limits
 
-- Yahoo's chart and spark endpoints are free, unofficial and can lag. Bars are
-  5-minute bars, bar by bar, never tick by tick. query2 first, query1 on a 429
-  or 5xx, one retry after a 5-second wait on a 429.
-- Partial results are said as partial: "Fetched 4,980 of 5,259 charts (279
-  failed or had no data)". Never round a partial scan up to "the whole market".
-- NYSE holidays and early closes for 2026 and 2027 (nyse.com, read 2026-10-13).
+- Bars come from Binance's keyless market-data host, `data-api.binance.vision`.
+  They are 5-minute and daily bars, never tick by tick.
+- A bar counts only once it has closed. The forming bar is never read, so a
+  signal does not repaint.
+- If it prints `can't resolve data-api.binance.vision: your DNS is blocking it,
+  see the README (Network)`, tell the user to follow the README's Network
+  section. Do not work around the block.
+- Any failed request stops the whole scan with one line. A partial scan is
+  never shown as a whole one.
+- The scan does not apply your quiet hours; `/trader-risk` checks those on the
+  order itself.
 
 ## Steps
 
-1. Once a week or so: `scan.py universe`.
-2. Before the open: `scan.py daily`. Tell the user the counts (fetched,
-   liquid, scanned, hits) and the top few by setup.
-3. After 9:50 AM ET (10:15 is the classic): `scan.py orb`. Tell the user how
-   many usable charts broke their range and when, and that a later hit is
-   closer to the price now.
-4. The user picks one chart. Hand it on: `/trader-news TICKER` (what is moving
-   it), then `/trader-entry TICKER` (the entry bar by bar). Never pick for them.
+1. For daily setups, any time: `scan.py daily`. Tell the user how many Pairs
+   were scanned and which matched what.
+2. On a New York weekday, from 20 minutes after the open (09:50 New York time):
+   `scan.py orb`. Tell the user which Pairs broke their range and when, and
+   that a later hit is closer to the price now.
+3. The user picks one chart. Hand it on: `/trader-news` (what is moving it),
+   then `/trader-entry` (the entry bar by bar). Never pick for them.
 
-## Example: the reel
+## Example
 
-Monday Oct 19 2026, scan at 10:15 AM over the reel's 234-ticker wall
-(`tests/fixtures/trader-scanner/wall5m-2026-10-19.json.gz`, real Yahoo charts):
+Tuesday December 22 2026, real Binance bars, from the recording the tests use:
 
 ```
-python3 scan.py orb --offline wall5m-2026-10-19.json.gz --now "2026-10-19 10:15" --min-price 0
-Fetched 233 of 234 charts (1 failed or had no data); 231 usable; 95 candidates, 95 confirmed with real highs and lows.
-42 of 231 charts closed above their opening-range high by 10:15 AM:
-   9:50 AM  AMC         $2.97  range 2.90 to 2.96  +0.50% over
-  ...
-  10:15 AM  TSLA      $364.18  range 354.47 to 362.18  +0.55% over
+python3 scan.py orb --offline tests/fixtures/binance/2026-12 --now "2026-12-22 15:50Z"
+Opening Range breakouts as of 2026-12-22T15:50:00Z, Binance 5-minute bars.
+Opening Range 2026-12-22T14:30:00Z to 2026-12-22T14:45:00Z (09:30 to 09:45 New York time).
+3 of 5 Pairs closed a bar above the range high:
+  2026-12-22T15:40:00Z  BTCUSDT        45594.83  range 45248.2 to 45510  +0.19% over
+  2026-12-22T15:45:00Z  XRPUSDT          0.7456  range 0.7407 to 0.7446  +0.13% over
+  2026-12-22T15:50:00Z  SOLUSDT           57.75  range 57.28 to 57.66  +0.16% over
+A scan is a list of charts that match a rule, not a list of Coins to buy. Next: pick one chart, then /trader-news and /trader-entry.
 ```
 
-The reel's wall had no price floor (AMC at $2.97 is one of the 42), hence
-`--min-price 0`; with the default $5 floor it is 41. TSLA's range is the 9:30
-to 9:40 bars, high 362.18, low 354.47; the 10:10 bar closed at 364.18, 0.55 %
-over the high, at 10:15 AM. The user picks TSLA and Claude hands it to
-`/trader-news TSLA`, then `/trader-entry TSLA`. In the reel the universe was
-5,259 US stocks; this tool's rule gives 5,943 on the same files.
-
-The pre-market scan that morning (closes through Fri Oct 16, the reel's daily
-charts) tags BLK, CI, XOM and HD a 20-day breakout, CCL a bull flag, F, JPM
-and GE a reclaim of the 20-day average, and BAC, MS, RIVN and PLUG oversold,
-as the reel did. On closes it also tags KO (breakout), RCL (flag) and PNC (an
-oversold bounce).
+SOLUSDT's bar closed at 15:50:00, so a scan one second earlier lists only two.
+ETHUSDT and ADAUSDT never closed above their range.
 
 ## Rules
 
-- Say what was scanned: how many symbols, how many charts came back, how many
-  were usable, and the time of the data.
+- Say what was scanned: how many Pairs, which could not be, and the time of
+  the data (UTC).
 - Say "matched a rule", never "a buy", "a winner" or "a good trade".
 - Never print a P&L, a return or a profit figure.
 - A hit is stale once the price has moved on. Re-run before acting on it.
 
 ## What it never does
 
-It never places, sizes or checks an order, never says which stock to buy,
+It never places, sizes or checks an order, never says which Coin to buy,
 never calls data real time, and never promises that a setup works.
 
 ## Safety
