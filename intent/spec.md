@@ -539,5 +539,5 @@ House Clerk periodic transaction reports, filtered to crypto mentions and the Pr
 
 1. Sign in to the official Binance MCP once, read `tools/list`, and confirm an order-list tool that can send the OPOCO Order List. Blocks live trading until done.
 2. Binance accepts `FOK` on the OPOCO working order: yes from the API docs (issue #3). Confirm it with a signed Testnet order (#30).
-3. Confirm the account's actual fee rate (`GET /api/v3/account/commission` or the fee page) and set `taker_fee_pct` / `maker_fee_pct`.
-4. Confirm Binance's prohibited-countries list for the trader's country.
+3. The account's actual Spot fee rate is 0.10% maker / 0.10% taker: read by the trader from their account on 2026-12-24 (issue #18). The `taker_fee_pct` / `maker_fee_pct` defaults already match; check again if the fee tier changes. Paying fees in BNB must stay off: Net Risk assumes the entry fee comes out of the Coin bought.
+4. The trader confirmed that no entry applies to them on Binance's [List of Prohibited Countries](https://www.binance.com/en/legal/list-of-prohibited-countries) (updated 5 January 2026, read 2026-12-24, issue #18). Binance can change the list without notice, so read it again just before going live.
