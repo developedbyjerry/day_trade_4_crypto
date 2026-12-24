@@ -49,7 +49,7 @@ What a trade gains if its take-profit fills, counting the entry fee and the make
 _Avoid_: target profit, gross reward
 
 **Committed Risk**:
-The sum of the Net Risk of every trade entered on a Trading Day. It is what the daily loss limit measures, and it stays with the entry day even when the trade closes later.
+The sum of the Net Risk of every trade entered on a Trading Day. It is what the daily loss limit measures, and it stays with the entry day even when the trade closes later. Each trade's figure is the one its risk PASS carried, and an entry counts once placed, even if it never fills (ADR 0009).
 _Avoid_: daily P&L, realized loss (realized results are reported, never used as the limit)
 
 **Order List**:

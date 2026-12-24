@@ -1,6 +1,6 @@
 # Spec: crypto day-trader re-platforming
 
-Status: agreed 2026-12-23. Source intent: [intent.md](intent.md). Vocabulary: [GLOSSARY.md](../GLOSSARY.md). Decisions with lasting trade-offs: [ADR 0001](../docs/adr/0001-shared-code-is-copied-per-skill.md), [ADR 0002](../docs/adr/0002-spot-long-only-no-perps.md), [ADR 0003](../docs/adr/0003-binance-opoco-via-official-mcp.md), [ADR 0004](../docs/adr/0004-decimal-numbers-and-decimal-strings.md), [ADR 0005](../docs/adr/0005-moments-are-utc-milliseconds.md), [ADR 0006](../docs/adr/0006-a-bar-is-closed-by-time-and-never-invented.md), [ADR 0007](../docs/adr/0007-net-risk-is-computed-and-sized-in-one-block.md), [ADR 0008](../docs/adr/0008-market-data-comes-through-one-source-passed-down-from-main.md).
+Status: agreed 2026-12-23. Source intent: [intent.md](intent.md). Vocabulary: [GLOSSARY.md](../GLOSSARY.md). Decisions with lasting trade-offs: [ADR 0001](../docs/adr/0001-shared-code-is-copied-per-skill.md), [ADR 0002](../docs/adr/0002-spot-long-only-no-perps.md), [ADR 0003](../docs/adr/0003-binance-opoco-via-official-mcp.md), [ADR 0004](../docs/adr/0004-decimal-numbers-and-decimal-strings.md), [ADR 0005](../docs/adr/0005-moments-are-utc-milliseconds.md), [ADR 0006](../docs/adr/0006-a-bar-is-closed-by-time-and-never-invented.md), [ADR 0007](../docs/adr/0007-net-risk-is-computed-and-sized-in-one-block.md), [ADR 0008](../docs/adr/0008-market-data-comes-through-one-source-passed-down-from-main.md), [ADR 0009](../docs/adr/0009-net-risk-is-fixed-by-the-risk-pass.md).
 
 Capitalised terms (Trading Day, Pair, Net Risk, Order List, and so on) are used exactly as `GLOSSARY.md` defines them.
 
@@ -193,7 +193,7 @@ Net Risk rises with every step added to `q` (the stop's net price is below `E`, 
 
 ### Block
 
-`net-risk`, a pure Shared Block (no I/O, no clock). It uses `precision` and `errors`, so every script that carries it carries those too. Carried by `trader-exit` (#8, which creates it), `trader-budget` (#10) and `trader-risk` (#11). The broker and the Time Machine do not carry it: they record and score fills through the fill rules (#27), and where each trade's Net Risk figure is stored is #26's.
+`net-risk`, a pure Shared Block (no I/O, no clock). It uses `precision` and `errors`, so every script that carries it carries those too. Carried by `trader-exit` (#8, which creates it), `trader-budget` (#10) and `trader-risk` (#11). The broker and the Time Machine do not carry it: they record and score fills through the fill rules (#27), and the broker copies each trade's Net Risk from the risk PASS (**Daily accounting**, Where a trade's Net Risk lives).
 
 ### Interface
 
@@ -244,15 +244,26 @@ The OPOCO exit legs are checked by Binance only after the entry fills, against `
 
 - Which spend limit binds, `min_order_usdt`, and cash and position bookkeeping: `trader-budget` (#10) and `trader-risk` (#11).
 - Anything that needs a live price: take-profit above the last price above the stop, the take-profit inside `PERCENT_PRICE_BY_SIDE`, price freshness, and open-order counts (`MAX_NUM_ORDERS`, `MAX_NUM_ALGO_ORDERS`, `MAX_NUM_ORDER_LISTS`). These are risk-check rules (#11, and the risk rules table on the wayfinder).
-- Where a trade's Net Risk figure is stored and summed into Committed Risk (#26). The risk check recomputes it with `assess` from the Order List's own fields, so there is one formula.
+- Where a trade's Net Risk figure is stored and summed into Committed Risk: (**Daily accounting**, Where a trade's Net Risk lives). The risk check recomputes it with `assess` from the Order List's own fields, so there is one formula.
 - Fills, realized results and the Max Hold exit: the fill rules (#27).
 - Rounding the stop and take-profit to the tick: `trader-exit` (#8) through `precision`, in the directions above.
 
 ## Daily accounting
 
-- `max_trades_per_day` and `max_daily_loss_usdt` count on the **entry** Trading Day only. Committed Risk is the sum of Net Risk of entries placed that day.
+- `max_trades_per_day` and `max_daily_loss_usdt` count on the **entry** Trading Day only. Committed Risk is the sum of Net Risk of entries placed that day (which entries, and whose figure: below).
 - Realized profit and loss is reported by the close Trading Day and never blocks anything.
 - Open positions count toward cash and position limits until they are closed, across midnight.
+
+### Where a trade's Net Risk lives
+
+Decided in issue #26 (ADR 0009). A trade has one Net Risk figure, the one Lock 1 passed.
+
+- **The risk check's figure is the trade's**: `trader-risk` computes `net_risk` with the `net-risk` block's `assess` from the Order List's own fields (**Money: Net Risk**). The budget and the exit planner compute it too, to size and to show it, but no other skill reads their figure as the trade's Net Risk: a `net_risk` in `orders.json` or the plan is display only, and the risk check ignores it.
+- **Stored in the PASS**: each Order List's result in `trader/state/risk.json` carries `net_risk` as an 8-place Decimal String (**Numbers**), next to its Fingerprint and verdict. It is present on every result for an entry, PASS or BLOCK, and `null` for an exit or a Flatten. A PASS for an entry without `net_risk` is not a valid Lock 1, and the broker shows the Order List as not ready.
+- **Copied by the broker, never computed**: when `trader-broker` records the "yes", it copies `net_risk` from the PASS it matched by Fingerprint, string for string, into the log record (`trader/state/broker.json`), and carries it onto the placed record. It does not carry the `net-risk` block, and its ticket shows this figure (at 2 decimal places) as the trade's Net Risk. The equities `max_loss` field and helper go away.
+- **Which entries count**: Committed Risk for a Trading Day is the sum of `net_risk` over log records with status `placed`, kind `entry` (a placed buy with no `kind` counts as an entry) and that UTC Trading Day, read back as the stored 8-place values. An entry counts from the moment it is recorded as placed and stays counted, even if its all-or-nothing entry then expires unfilled. Records that were declined, denied or failed were never sent and do not count. Exits and Flatten orders never count.
+- **Within one run**: when the risk check passes several entries in one run, each later one is checked against the stored Committed Risk plus the unrounded `net_risk` of the entries already passed in that run.
+- **Missing figure**: an entry placed that Trading Day whose log record has no `net_risk` (for example, one left from the equities version) blocks every new entry until the Trading Day ends, with one line naming the record. Exits and Flatten orders still pass.
 
 ## Scanner (`trader-scanner`)
 
@@ -293,7 +304,7 @@ One Binance OPOCO order list (`POST /api/v3/orderList/opoco` semantics):
 
 ## Risk (`trader-risk`)
 
-PASS or BLOCK, per Order List, bound to its Fingerprint. Checks:
+PASS or BLOCK, per Order List, bound to its Fingerprint. Each result in `risk.json` carries the Order List's `net_risk` (**Daily accounting**, Where a trade's Net Risk lives). Checks:
 
 - Net Risk vs `max_loss_per_trade_usdt`
 - Committed Risk vs `max_daily_loss_usdt`
@@ -301,6 +312,7 @@ PASS or BLOCK, per Order List, bound to its Fingerprint. Checks:
 - net `min_reward_risk`
 - quiet hours (if set)
 - cash, buffer, position and order size
+- an entry placed today with no `net_risk` in the broker log blocks every new entry (**Daily accounting**, Where a trade's Net Risk lives)
 - min notional and min quantity: the `net-risk` block's `failures` codes, with headroom on the exit legs (**Money: Net Risk**)
 - tick and step alignment
 - `opoAllowed`
@@ -308,11 +320,11 @@ PASS or BLOCK, per Order List, bound to its Fingerprint. Checks:
 - long only
 - price freshness
 
-**Flatten** orders reduce risk: they skip the trade-count, daily-loss and quiet-hours checks, and they still go through all three Locks.
+**Flatten** orders reduce risk: they skip the trade-count, daily-loss, missing-`net_risk` and quiet-hours checks, and they still go through all three Locks.
 
 ## Order Gate and broker (`trader-broker`)
 
-- **Lock 1**: a `trader-risk` PASS today for this exact Fingerprint.
+- **Lock 1**: a `trader-risk` PASS today for this exact Fingerprint. For an entry, the PASS must carry `net_risk`, which the broker copies into its log at the "yes" and onto the placed record (**Daily accounting**, Where a trade's Net Risk lives).
 - **Lock 2**: an explicit "yes" for this one Order List, recorded word for word (existing `parse_yes` rules: no batch yes, no "ok"/"sure").
 - **Lock 3**: Claude's own MCP approval prompt for the order tool. The broker SKILL.md and the ticket say never to "always allow" the order tool. A test checks that the example MCP config does not pre-approve it. If the Binance Agentic sub-account offers "require approval on orders", turn it on as well.
 - **Live**: only Binance's official remote MCP server (`https://agent.binance.com/mcp/agentic`, OAuth) in a dedicated Agentic sub-account funded with only the USDT meant for trading. Revoke the authorization when not in use. No API keys on disk. **Live trading stays blocked until** someone signs in once and confirms that the server's `tools/list` has an order-list tool able to send this OPOCO (or an equivalent entry with exchange-side OCO exits). If it cannot, there is no live trading.
@@ -355,6 +367,7 @@ House Clerk periodic transaction reports, filtered to crypto mentions and the Pr
 - The config check uses the `_usdt` keys and adds `max_hold_minutes`. It drops `flat_by` and `no_entries_after` as required keys, and keeps `require_stop` true and `allow_short`/`allow_margin`/`allow_options` false.
 - New: every shared block is identical across the scripts that carry it and matches the `SHARED_BLOCKS` list, and malformed markers fail (ADR 0001, **Shared Blocks** above).
 - New: the example MCP config does not pre-approve the order tool.
+- New: every entry result in `risk.json` carries `net_risk`; the broker copies it string for string onto its yes and placed records; Committed Risk sums those copies (an unfilled entry still counts); and an entry placed today with no `net_risk` blocks new entries but not exits (**Daily accounting**, Where a trade's Net Risk lives).
 - Reel-copy checks point at `developedbyjerry/day_trade_4_crypto`.
 - All tests run offline from recorded Binance Fixtures.
 
