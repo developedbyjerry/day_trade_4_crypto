@@ -60,6 +60,10 @@ _Avoid_: bracket, order (when the whole unit is meant)
 Closing an open position early, for example when Max Hold runs out. It reduces risk, so entry limits never block it, but it still goes through the Order Gate.
 _Avoid_: auto-exit, force close
 
+**Fill Rules**:
+How a simulated trade fills, bar by bar and net of fees and slippage, the same for paper trading and the Time Machine. When a bar could have filled either exit, the Fill Rules assume the worse one.
+_Avoid_: backtest engine, simulator (for the rules themselves)
+
 **Order Path**:
 The skills whose output can lead to an order. Context skills (the analyst and the Pelosi tracker) are outside it and never hand a Pair to the entry timer, the budget or the broker.
 _Avoid_: pipeline, workflow (when this subset is meant)

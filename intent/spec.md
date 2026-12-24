@@ -1,6 +1,6 @@
 # Spec: crypto day-trader re-platforming
 
-Status: agreed 2026-12-23. Source intent: [intent.md](intent.md). Vocabulary: [GLOSSARY.md](../GLOSSARY.md). Decisions with lasting trade-offs: [ADR 0001](../docs/adr/0001-shared-code-is-copied-per-skill.md), [ADR 0002](../docs/adr/0002-spot-long-only-no-perps.md), [ADR 0003](../docs/adr/0003-binance-opoco-via-official-mcp.md), [ADR 0004](../docs/adr/0004-decimal-numbers-and-decimal-strings.md), [ADR 0005](../docs/adr/0005-moments-are-utc-milliseconds.md), [ADR 0006](../docs/adr/0006-a-bar-is-closed-by-time-and-never-invented.md), [ADR 0007](../docs/adr/0007-net-risk-is-computed-and-sized-in-one-block.md), [ADR 0008](../docs/adr/0008-market-data-comes-through-one-source-passed-down-from-main.md), [ADR 0009](../docs/adr/0009-net-risk-is-fixed-by-the-risk-pass.md).
+Status: agreed 2026-12-23. Source intent: [intent.md](intent.md). Vocabulary: [GLOSSARY.md](../GLOSSARY.md). Decisions with lasting trade-offs: [ADR 0001](../docs/adr/0001-shared-code-is-copied-per-skill.md), [ADR 0002](../docs/adr/0002-spot-long-only-no-perps.md), [ADR 0003](../docs/adr/0003-binance-opoco-via-official-mcp.md), [ADR 0004](../docs/adr/0004-decimal-numbers-and-decimal-strings.md), [ADR 0005](../docs/adr/0005-moments-are-utc-milliseconds.md), [ADR 0006](../docs/adr/0006-a-bar-is-closed-by-time-and-never-invented.md), [ADR 0007](../docs/adr/0007-net-risk-is-computed-and-sized-in-one-block.md), [ADR 0008](../docs/adr/0008-market-data-comes-through-one-source-passed-down-from-main.md), [ADR 0009](../docs/adr/0009-net-risk-is-fixed-by-the-risk-pass.md), [ADR 0010](../docs/adr/0010-fill-rules-walk-a-position-over-bars.md).
 
 Capitalised terms (Trading Day, Pair, Net Risk, Order List, and so on) are used exactly as `GLOSSARY.md` defines them.
 
@@ -77,7 +77,7 @@ Decided in issue #29 (ADR 0008). Vocabulary: **Fixture** and **Source** in `GLOS
   - `fetch_pairs(source, pairs=None)`: `exchangeInfo` for the named Pairs (one request with `symbols`, or all Pairs when `None`) as `{pair: info}`, where `info` is `{"status", "opo_allowed", "base", "quote", "filters", "venue_filters"}`. `filters` is exactly the `dict` the `net-risk` block takes (`tick`, `step`, `min_qty`, `max_qty`, `min_notional`, with `max_qty` the smaller of `LOT_SIZE.maxQty` and a non-zero `MARKET_LOT_SIZE.maxQty`, **Money: Net Risk**). `venue_filters` is every raw filter keyed by `filterType`, for the risk check's own rules (`PERCENT_PRICE_BY_SIDE`, `MAX_NUM_ORDERS`, `MAX_NUM_ALGO_ORDERS`, `MAX_NUM_ORDER_LISTS`, #11). A Pair without `PRICE_FILTER`, `LOT_SIZE` or `NOTIONAL` raises `BlockError`.
   - `fetch_24hr(source, pairs=None)`: `{pair: {"last", "change_pct", "quote_volume", "close_ms"}}` from `ticker/24hr` (scan list, `pct_move` alerts).
   - `fetch_prices(source, pairs=None)`: `{pair: last}` from `ticker/price` (alerts, price freshness). `ticker/price` and `ticker/bookTicker` carry no time of their own: a live answer is current as of the run's moment, which is what the risk check's freshness rule compares (#11); offline, that moment is `--now`.
-  - `fetch_book(source, pair)`: `{"bid", "bid_qty", "ask", "ask_qty"}` from `ticker/bookTicker` (the paper entry fill at the ask, **Paper fill rules**).
+  - `fetch_book(source, pair)`: `{"bid", "bid_qty", "ask", "ask_qty"}` from `ticker/bookTicker` (the paper entry fill at the ask and a paper Flatten at the bid, **Fill Rules**).
   A list of Pairs goes out as one request with Binance's `symbols` parameter, not one request per Pair.
 - **Request weights**, a table inside the block, from Binance's published weights (on 2026-12-24 `X-MBX-USED-WEIGHT-1M` confirmed `klines`, `exchangeInfo`, one Pair and all Pairs of each ticker, and a two-Pair list; the 21 to 100 tier is as published): `klines` 2; `exchangeInfo` 20; `ticker/24hr` 2 for one Pair or up to 20, 40 for 21 to 100, 80 for more or all; `ticker/price` and `ticker/bookTicker` 2 for one Pair, 4 for a list or all.
 - **Staying inside the limit** (`HttpSource`): it reads `X-MBX-USED-WEIGHT-1M` from every answer, and the per-minute `REQUEST_WEIGHT` limit from any `exchangeInfo` that passes through it (6000 until then, the published value on 2026-12-24). Before a request whose weight would take the used weight past the limit, it sleeps 60 seconds, once, which always clears Binance's one-minute window; it never reads the clock to aim for a minute boundary (**Clock**: nothing below `main()` reads the system clock). Every run on the Order Path fits well inside one minute's weight (60 days of 5-minute bars is 18 pages, weight 36), so this guards loops such as a watchlist, not normal runs.
@@ -126,7 +126,7 @@ Decided in issue #24 (ADR 0006). Vocabulary: **Bar** in `GLOSSARY.md`.
   3. Among the rows left, two with the same open time and different values are refused; identical repeats, as from overlapping pages, collapse to one. Rows may arrive in any order.
 
   Because the moment is read before fetching, a row that was still forming when it was fetched never survives step 2, so a conflict in step 3 means bad data, not a bar that closed between two pages.
-- **Gaps**: the block never invents a bar. Binance leaves gaps when trading stopped (maintenance, a halted Pair), and a missing slot stays missing. What a gap means is each script's rule, set in its own issue: whether the scanner's Opening Range or the Time Machine's usable days need every slot (#6, #9), and how the fill rules step across one (#27). A script checks completeness by comparing slots, such as `len(day_bars) == SLOTS_PER_DAY`.
+- **Gaps**: the block never invents a bar. Binance leaves gaps when trading stopped (maintenance, a halted Pair), and a missing slot stays missing. What a gap means is each script's rule, set in its own issue: whether the scanner's Opening Range or the Time Machine's usable days need every slot (#6, #9), and how the fill rules step across one (**Fill Rules**: nothing fills in a gap, and the next bar's open decides a gapped stop). A script checks completeness by comparing slots, such as `len(day_bars) == SLOTS_PER_DAY`.
 - **Not in the block**: fetching, paging and request weights (`market-data`, **Market data**); choosing which days or how many bars to request; grouping by day (`{b["day"]: ...}` in the script that needs it); indicators such as ATR, which are computed in `Decimal` from the bars by the script that uses them.
 
 ## Numbers
@@ -164,7 +164,7 @@ Renamed (the pack is USDT-only, so the name says the unit): `max_order_usdt`, `m
 | `max_hold_minutes` | 480 | must be a multiple of 5 |
 | `no_entries_before` / `no_entries_after` | null | optional quiet hours, UTC `HH:MM` |
 | `taker_fee_pct` / `maker_fee_pct` | 0.10 / 0.10 | "confirm on your Binance fee page" |
-| `slippage_pct` | set at build time | applied to market-trigger stop fills (Net Risk and the fill rules); the entry's room above the trigger is `entry_buffer_pct` |
+| `slippage_pct` | set at build time | applied to the stop and to market exits (Net Risk and the **Fill Rules**); the entry's room above the trigger is `entry_buffer_pct` |
 | `entry_buffer_pct` | set at build time | how far above the trigger the all-or-nothing entry limit sits |
 | `top_n` | 25 | scanner |
 | `min_24h_volume_usdt` | 50000000 | scanner |
@@ -193,7 +193,7 @@ Net Risk rises with every step added to `q` (the stop's net price is below `E`, 
 
 ### Block
 
-`net-risk`, a pure Shared Block (no I/O, no clock). It uses `precision` and `errors`, so every script that carries it carries those too. Carried by `trader-exit` (#8, which creates it), `trader-budget` (#10) and `trader-risk` (#11). The broker and the Time Machine do not carry it: they record and score fills through the fill rules (#27), and the broker copies each trade's Net Risk from the risk PASS (**Daily accounting**, Where a trade's Net Risk lives).
+`net-risk`, a pure Shared Block (no I/O, no clock). It uses `precision` and `errors`, so every script that carries it carries those too. Carried by `trader-exit` (#8, which creates it), `trader-budget` (#10) and `trader-risk` (#11). The broker and the Time Machine do not carry it: they record and score fills through the `fill-rules` block (**Fill Rules**), and the broker copies each trade's Net Risk from the risk PASS (**Daily accounting**, Where a trade's Net Risk lives).
 
 ### Interface
 
@@ -245,13 +245,13 @@ The OPOCO exit legs are checked by Binance only after the entry fills, against `
 - Which spend limit binds, `min_order_usdt`, and cash and position bookkeeping: `trader-budget` (#10) and `trader-risk` (#11).
 - Anything that needs a live price: take-profit above the last price above the stop, the take-profit inside `PERCENT_PRICE_BY_SIDE`, price freshness, and open-order counts (`MAX_NUM_ORDERS`, `MAX_NUM_ALGO_ORDERS`, `MAX_NUM_ORDER_LISTS`). These are risk-check rules (#11, and the risk rules table on the wayfinder).
 - Where a trade's Net Risk figure is stored and summed into Committed Risk: (**Daily accounting**, Where a trade's Net Risk lives). The risk check recomputes it with `assess` from the Order List's own fields, so there is one formula.
-- Fills, realized results and the Max Hold exit: the fill rules (#27).
+- Fills, realized results and the Max Hold exit: the `fill-rules` block (**Fill Rules**), which a test holds to the same figures.
 - Rounding the stop and take-profit to the tick: `trader-exit` (#8) through `precision`, in the directions above.
 
 ## Daily accounting
 
 - `max_trades_per_day` and `max_daily_loss_usdt` count on the **entry** Trading Day only. Committed Risk is the sum of Net Risk of entries placed that day (which entries, and whose figure: below).
-- Realized profit and loss is reported by the close Trading Day and never blocks anything.
+- Realized profit and loss (a fill result's `pnl`) is reported by the close Trading Day, `trading_day(exit_ms)` (**Fill Rules**), and never blocks anything.
 - Open positions count toward cash and position limits until they are closed, across midnight.
 
 ### Where a trade's Net Risk lives
@@ -281,11 +281,11 @@ Writes the plan: stop, take-profit, `max_hold_minutes`. Prices are rounded to th
 
 ## Time Machine (`trader-timemachine`)
 
-- Speed: replays use the same `Decimal` fill rules as paper trading (**Numbers**), so the build measures the run time of 10,000 replays and keeps it usable.
+- Speed: replays use the same `Decimal` fill rules as paper trading (**Numbers**), so the build measures the run time of 10,000 replays and keeps it usable. `walk` stops reading at the exit bar, so a replay draws no bars after its trade closes.
 - Horizon: `max_hold_minutes / 5` bars from the entry bar (96 by default), crossing midnight UTC as needed.
 - Random replays (10,000, seeded): each 5-minute step is drawn from the Pair's own bars at the same UTC time of day over the last 60 days (configurable).
 - Past-session check: the same rule re-run on past days. For the ORB setup, only the last 60 days' New York weekdays count.
-- Fill rules are the shared paper fill rules below. Outcomes: take-profit first, stop first, still open at Max Hold (scored as a market exit at bar 96's close, with taker fee and slippage). All results are net.
+- Fills follow the `fill-rules` block (**Fill Rules**): one `enter` at the limit, a `walk` per replay, and `market_exit` for a trade still open. Outcomes: take-profit first, stop first, still open at Max Hold (scored as a market exit at bar 96's close, with taker fee and slippage). All results are net.
 - It still refuses when the pool is too thin (fewer than 20 usable days).
 
 ## Budget (`trader-budget`)
@@ -328,18 +328,81 @@ PASS or BLOCK, per Order List, bound to its Fingerprint. Each result in `risk.js
 - **Lock 2**: an explicit "yes" for this one Order List, recorded word for word (existing `parse_yes` rules: no batch yes, no "ok"/"sure").
 - **Lock 3**: Claude's own MCP approval prompt for the order tool. The broker SKILL.md and the ticket say never to "always allow" the order tool. A test checks that the example MCP config does not pre-approve it. If the Binance Agentic sub-account offers "require approval on orders", turn it on as well.
 - **Live**: only Binance's official remote MCP server (`https://agent.binance.com/mcp/agentic`, OAuth) in a dedicated Agentic sub-account funded with only the USDT meant for trading. Revoke the authorization when not in use. No API keys on disk. **Live trading stays blocked until** someone signs in once and confirms that the server's `tools/list` has an order-list tool able to send this OPOCO (or an equivalent entry with exchange-side OCO exits). If it cannot, there is no live trading.
-- **Paper (default)**: local simulated fills in `ticket.py`. No testnet.
+- **Paper (default)**: local simulated fills in `ticket.py` through the `fill-rules` block, with catch-up before paper state is read (**Fill Rules**). No testnet.
 - **Max Hold**: when it runs out, `trader-alerts` rings. Closing is a Flatten, which needs a risk check, a "yes" and the MCP prompt. If nobody answers, the exchange stop and take-profit keep protecting the trade.
 - Third-party Binance MCP servers and `binance-cli` are not used (ADR 0003).
 
-## Paper fill rules (shared with the Time Machine)
+## Fill Rules (paper fills and the Time Machine)
 
-- **Entry**: fills completely at the ask only if the ask is at or below the entry limit. Otherwise nothing happens (all or nothing).
-- **Stop**: when a bar's low reaches the stop, fills at stop * (1 - `slippage_pct`).
-- **Take-profit**: fills only when a bar's high goes past the take-profit.
-- If one bar touches both, the stop is assumed first (conservative).
-- **Fees**: taker on entry and stop, maker on take-profit. The fee is taken from what is received.
-- **Catch-up**: before any skill reads paper state, it replays the 5-minute bars since the last check, so a stop or take-profit hit while the user was away is recorded at the right bar.
+Decided in issue #27 (ADR 0010). Vocabulary: **Fill Rules** in `GLOSSARY.md`.
+
+### The rules
+
+- **Entry**: all or nothing. With a book, it fills completely at the ask when the ask is at or below the entry limit and the best ask's quantity covers the order; when the ask is at or below the limit but its quantity does not, it fills at the limit, the worst price the all-or-nothing buy accepts, since the book's deeper levels are not read. When the ask is above the limit, nothing happens. Without a book (the Time Machine) it fills at the limit, the price Net Risk assumes. The fee is the taker fee, taken from the Coin bought: the exit quantity is `qty * (1 - taker)` rounded down to the step, as in **Money: Net Risk**.
+- **Stop**: fills when a bar's low reaches the stop (`l <= stop`), at the stop less `slippage_pct`, or at the bar's open less `slippage_pct` when the bar opens below the stop (a gap through it, such as after a gap in the data). Taker fee.
+- **Take-profit**: fills only when a bar's high goes strictly past it (`h > take_profit`), at the take-profit itself, even when the bar opens above it. Maker fee, no slippage.
+- **Both in one bar**: the stop fills first (conservative).
+- **The bar the entry filled in**: its prices before the fill cannot be told apart from those after, so in that bar only the stop can fill, at the stop less slippage. The take-profit is checked from the next bar on. Bars that closed at or before the fill are not read. A Time Machine entry fills at a bar's close, so its first bar is a whole one.
+- **Market exit** (Max Hold in the Time Machine, a paper Flatten): fills at a reference price less `slippage_pct`, with the taker fee. The Time Machine's reference is the last bar's close; a paper Flatten's is the bid from `fetch_book`.
+- **Gaps**: a missing 5-minute slot has no prices, so nothing fills in it; the next bar's open decides whether the stop gapped (above).
+- **Fees** are taken from what is received: the Coin on entry, USDT on every exit.
+- Every amount is `Decimal` and unrounded (**Numbers**). Fill prices after slippage are not on the tick and are not rounded: they are an allowance, not a price sent to Binance.
+
+### Block
+
+`fill-rules`, a pure Shared Block (no I/O, no clock). It uses `closed-bars` (for `BAR_MS`), `precision` and `errors`, so every script that carries it carries those too, and `closed-bars` brings `clock`. Carried by `trader-broker` (#12, which creates it) and `trader-timemachine` (#9). It does not carry or call `net-risk`: it computes the same formula pieces on the actual fill, a deliberate exception to Net Risk's one formula (ADR 0010), and a test holds the two blocks to the same figures (below).
+
+### Interface
+
+Three functions. The inputs are the same `filters` and `costs` `dict`s the `net-risk` block takes (**Money: Net Risk**, Interface), so a caller builds them once.
+
+- `enter(limit, qty, stop, take_profit, fill_ms, filters, costs, book=None)`: the all-or-nothing entry. Returns a **position** `dict`, or `None` when it does not fill. `book` is `fetch_book`'s `dict` (**Market data**, Interface); the broker passes it, the Time Machine leaves it out. Prices must be on the tick, `0 < stop < limit < take_profit`, and `qty` above zero and on the step, else `BlockError`, the same shape rules as `assess`. Venue filters are not checked here: the risk check did that before Lock 1. `fill_ms` is the moment of the fill: the run's moment for paper, the entry bar's close for the Time Machine.
+- `walk(position, bars)`: steps 5-minute bars (the **Bar** shape) through the rules above and returns a **result**. `bars` may be any iterable, oldest first; `walk` stops reading at the bar the trade exits in, so the Time Machine can draw its bars lazily and stop drawing there. Open times must rise strictly and sit on the 5-minute grid, else `BlockError`; a gap between them is allowed. `walk` does not know Max Hold: the caller passes the bars it means, and a trade still open after the last one comes back as `"open"`.
+- `market_exit(position, price, at_ms)`: the trade closed at once by a market sell at reference `price`. Returns a result with outcome `"market"`.
+
+The position records the `costs` it was entered with, and `walk` and `market_exit` read them from there, so a later config change never alters the result of a trade already open. Neither function changes the position, so the Time Machine enters once and walks the same position in every replay.
+
+**Position**, a plain `dict`:
+
+| key | value |
+| --- | --- |
+| `fill_ms` | the moment of the entry fill |
+| `entry_price` | the price the entry filled at (the ask, or the limit) |
+| `qty` | the quantity bought |
+| `exit_qty` | `qty * (1 - taker)` rounded down to the step: what the exits sell |
+| `cost` | `qty * entry_price` in USDT |
+| `entry_fee` | `(qty - exit_qty) * entry_price`, so it is never understated |
+| `stop`, `take_profit` | the exit legs' prices |
+| `costs` | the `costs` `dict` the entry was made with |
+
+**Result**, a plain `dict`:
+
+| key | value |
+| --- | --- |
+| `outcome` | `"stop"`, `"take_profit"`, `"market"` or `"open"` |
+| `exit_ms` | the open time of the bar the stop or take-profit filled in, the bar's own moment since the fill's minute inside it is not known (a bar never straddles two Trading Days, so `trading_day(exit_ms)` is the close Trading Day, **Daily accounting**); `at_ms` for a market exit; `None` when open |
+| `exit_price` | the fill price after slippage; `None` when open |
+| `proceeds`, `exit_fee`, `exit_slippage` | the exit's net USDT, its fee, and its slippage allowance in USDT (0 for the take-profit); `None` when open |
+| `pnl` | `proceeds - cost`: the trade's net result after every fee and slippage; `None` when open |
+| `bars_read` | how many bars `walk` read, the exit bar included (0 for `market_exit`) |
+| `last_ms`, `last_close` | the open time and close of the last bar read, for marking a trade still open (`None` when no bar was read) |
+
+**The two blocks agree**: a trade entered at its limit and stopped out without a gap has `pnl == -net_risk` from `assess` on the same prices, quantity, `filters` and `costs`, exactly, and one that takes profit has `pnl == net_reward`. The multiplications are exact in `Decimal` (**Numbers**, Context), so the figures match to the last digit. Neither the broker nor the Time Machine carries `net-risk`, so the check is a test that loads `net-risk` from `trader-exit` and `fill-rules` from `trader-broker` (the identity test keeps every other copy equal) and compares them on literal trades. A stop gapped through realizes more than Net Risk: that is a real loss, reported as realized profit and loss, while Committed Risk keeps the figure the PASS carried (**Daily accounting**), since a limit can only be checked before the trade.
+
+### Who calls it, and when
+
+- **Paper entry** (`trader-broker`, #12): after the three Locks, the broker reads `fetch_book` and calls `enter` with the run's moment. `None` is recorded as an entry that expired unfilled; it still counts in Committed Risk (**Daily accounting**).
+- **Catch-up**: before any skill reads paper state, each open paper position is walked again from its entry fill: the 5-minute bars from the one holding `fill_ms` up to the run's moment, through `closed_bars`. A stop or take-profit is then recorded at the bar it filled in, however long the user was away. Re-walking from the fill rather than from the last check stores no cursor and gives the same answer every time; a closed position is never walked again. How the position and its exit are stored is #12's.
+- **Max Hold in paper**: nothing fills when it runs out. `trader-alerts` rings, and the exit legs keep protecting the trade until a Flatten (**Order Gate and broker**).
+- **Paper Flatten**: once through the three Locks, `market_exit` at the bid from `fetch_book`, at the run's moment.
+- **Time Machine** (#9): one `enter` at the limit without a book, with `fill_ms` the entry bar's close; then, for each replay, `walk` over the `max_hold_minutes / 5` bars after the entry bar (96 by default). Drawn bars take the open times of the slots they stand for, `fill_ms + k * BAR_MS["5m"]` for `k` from 0, so the last one closes exactly at Max Hold's end. A result still `"open"` is scored with `market_exit` at `last_close`, at that close moment. The past-session check walks each day's real bars from the entry bar up to Max Hold's end the same way; when a gap leaves fewer bars, the trade is scored at the last bar that exists.
+
+### Not in the block
+
+- Which bars to fetch, Max Hold's end and the Time Machine's draws: the callers above.
+- Storing positions and exits in `trader/` files, and the broker log's statuses: #12.
+- The quantity the Time Machine replays: #9.
+- An exit leg rejected after the entry fills: paper assumes the legs were accepted (the risk check's headroom is there to make it so); what the pack does when Binance rejects one is #31.
 
 ## Alerts (`trader-alerts`)
 
@@ -367,6 +430,7 @@ House Clerk periodic transaction reports, filtered to crypto mentions and the Pr
 - The config check uses the `_usdt` keys and adds `max_hold_minutes`. It drops `flat_by` and `no_entries_after` as required keys, and keeps `require_stop` true and `allow_short`/`allow_margin`/`allow_options` false.
 - New: every shared block is identical across the scripts that carry it and matches the `SHARED_BLOCKS` list, and malformed markers fail (ADR 0001, **Shared Blocks** above).
 - New: the example MCP config does not pre-approve the order tool.
+- New: the Fill Rules: all-or-nothing entry at the ask, or at the limit when the best ask's quantity is short, or none; stop first on a bar that touches both; take-profit only strictly past; a stop gapped through fills at the open less slippage; only the stop in the entry's own bar; nothing fills in a gap; `market_exit` at a reference price; `walk` refuses bars out of order or off the grid; a trade entered at its limit realizes exactly `-net_risk` at the stop and `net_reward` at the take-profit; catch-up records an exit at the bar it filled in (**Fill Rules**).
 - New: every entry result in `risk.json` carries `net_risk`; the broker copies it string for string onto its yes and placed records; Committed Risk sums those copies (an unfilled entry still counts); and an entry placed today with no `net_risk` blocks new entries but not exits (**Daily accounting**, Where a trade's Net Risk lives).
 - Reel-copy checks point at `developedbyjerry/day_trade_4_crypto`.
 - All tests run offline from recorded Binance Fixtures.
