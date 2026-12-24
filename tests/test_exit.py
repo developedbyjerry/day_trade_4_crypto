@@ -1,5 +1,5 @@
 """trader-exit tests. Bars for the ATR stop reuse tests/fixtures/trader-entry/
-(TSLA's real Oct 19 2026 five-minute bars, see test_entry.py)."""
+(TSLA's real Oct 19 2026 five-minute bars, cut from Yahoo's chart JSON)."""
 
 import io
 import json
@@ -13,7 +13,6 @@ from decimal import Decimal
 from _load import load, FIX, ROOT
 
 exitp = load("trader-exit", "exit")
-entry = load("trader-entry", "entry")
 
 TSLA = os.path.join(FIX, "trader-entry", "TSLA-2026-10-19-5m.json")
 
@@ -155,9 +154,8 @@ class Cli(unittest.TestCase):
         with open(os.path.join("trader", "plan.json")) as fh:
             return json.load(fh)
 
-    def test_entry_to_plan_end_to_end(self):
-        code, _, _ = run(entry, ["check", "TSLA", "--offline", TSLA, "--now", "2026-10-19 10:15", "--write"])
-        self.assertEqual(code, 0)
+    def test_an_entry_file_to_a_plan(self):
+        self.write(os.path.join("trader", "entry.json"), REEL_ENTRY)
         code, text, err = self.plan("--stop", "or-mid", "--target", "1R", "--write")
         self.assertEqual(code, 0, err)
         p = self.read_plan()

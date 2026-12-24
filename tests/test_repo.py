@@ -19,12 +19,12 @@ V1_ONLY = ["trader-copycat", "trader-screener", "trader-tax", "trader-rebalance"
 # every Shared Block and the scripts that carry it (ADR 0001). A block may start with one script.
 # When you add a script here, also add it under "errors" if its blocks raise, and under any block they use
 SHARED_BLOCKS = {
-    "errors": ["trader-scanner/scan.py"],
-    "precision": ["trader-scanner/scan.py"],
-    "clock": ["trader-scanner/scan.py"],
-    "closed-bars": ["trader-scanner/scan.py"],
-    "dns": ["trader-scanner/scan.py"],
-    "market-data": ["trader-scanner/scan.py"],
+    "errors": ["trader-scanner/scan.py", "trader-entry/entry.py"],
+    "precision": ["trader-scanner/scan.py", "trader-entry/entry.py"],
+    "clock": ["trader-scanner/scan.py", "trader-entry/entry.py"],
+    "closed-bars": ["trader-scanner/scan.py", "trader-entry/entry.py"],
+    "dns": ["trader-scanner/scan.py", "trader-entry/entry.py"],
+    "market-data": ["trader-scanner/scan.py", "trader-entry/entry.py"],
     "proxy-equities": ["trader-analyst/facts.py", "trader-pelosi/ptr.py"],
 }
 

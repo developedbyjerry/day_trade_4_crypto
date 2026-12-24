@@ -40,7 +40,7 @@ Decided in issue #21. Vocabulary: **Shared Block** and **BlockError** in `GLOSSA
 - **Trading Day**: 00:00:00 to 23:59:59 UTC, named `YYYY-MM-DD` (UTC). It is the only day boundary: daily bars, trade counts, Committed Risk, `risk.json` date stamps and alert "once per day" rules all use it.
 - **New York clock**: kept only for the Opening Range. It carries the US daylight-saving rule (the existing second-Sunday-in-March / first-Sunday-in-November code), so 09:30 New York time is 13:30 UTC in summer and 14:30 UTC in winter.
 - **Interface** (the `clock` block, decided in issue #23, ADR 0005). A moment is an `int` of Unix milliseconds in UTC, in memory and in `trader/` files, the form Binance's klines use. A Trading Day is its `"YYYY-MM-DD"` string. No `datetime`, time zone or New York time comes out of the interface (New York wall time goes in only as a typed ` NY` moment), so no caller can mix naive and aware times or read the machine's local zone. The block has eight functions:
-  - `now_ms()`: the current moment. Scripts pass the moment down; nothing below `main()` reads the system clock, so a pinned `--now` reaches every rule.
+  - `now_ms()`: the current moment. Scripts pass the moment down; nothing below `main()` reads the system clock, so a pinned `--now` reaches every rule. The one exception is the entry timer's `watch`, which reads the clock object `main()` hands it (**Entry timer**).
   - `parse_moment(text)`: a `--now` or other typed moment. Accepts ISO 8601 date and time, `T` or a space between them, minutes or seconds, ending in `Z`, `+HH:MM`/`-HH:MM`, or ` NY` for New York wall time (`2026-10-19 14:15Z`, `2026-10-19T10:15:00-04:00`, `2026-10-19 10:15 NY`). A time with no zone is refused (`BlockError`: `add Z for UTC, or NY for New York time`), because the equities version read the same text as New York time and a silent switch to UTC would move a replay by four or five hours. A ` NY` time that does not exist or happens twice (the daylight-saving changeover hours) is refused. Bare times of day, bare dates and Unix numbers are not moments.
   - `iso(ms)`: `"2026-10-19T14:15:00Z"`, the one form shown to people, to the second. Files never take it: `trader/` files keep the integer milliseconds.
   - `trading_day(ms)`: the Trading Day a moment falls in.
@@ -275,7 +275,16 @@ Decided in issue #26 (ADR 0009). A trade has one Net Risk figure, the one Lock 1
 
 ## Entry timer (`trader-entry`)
 
-Same bar-by-bar behaviour on 5-minute Binance klines, anchored to the Opening Range. It refuses on weekends for the ORB setup.
+Same bar-by-bar behaviour on 5-minute Binance klines, anchored to the Opening Range. It refuses on weekends for the ORB setup. Settled in issue #7:
+
+- **Setups**: `orb`, and `level` (the first close above a price the user gives, from 00:00 UTC, on any day). The Opening Range is always 15 minutes and bars are always 5-minute, so `--or-minutes` and `--interval` are gone. `--min-volume-x` compares with the range bars' average, so it is for `orb` only.
+- **Expiry**: a trigger must close inside its Trading Day, before 00:00 UTC, so the 23:55 bar never triggers and `check`, `watch` and the scanner agree. Quiet hours, when set, apply to the trigger bar's close (**Clock**).
+- **Gaps**: as in the scanner. With one of the range's three bars missing the status is `no-data`; a bar missing later has no price.
+- **Clock**: `main()` builds one clock, real or replayed from `--now`, and passes it down like the Source. `check` and `watchlist` read it once; `watch` reads it before each request, because it runs for hours.
+- **`watch`** asks 2 seconds after each bar closes, and again every 30 seconds while that bar is late; a missing range bar, or the last bar before `--until`, gets one minute to arrive. A lost connection or lookup is tried again, up to five failures in a row, but not on the first read, and never after a refusal by Binance (429, 418 or any other). An `--until` already past is refused. With `--now` it replays without waiting, and stops at the present when the data is live.
+- **`watchlist`**: one failed request stops the whole list, as in the scanner. A list written on another Trading Day is read, with a note saying so.
+- **The forming bar** is named but never priced: a Fixture, or a past `--now`, holds its finished values.
+- **`trader/entry.json`** (also what `check --json` prints): `created_by`, `created_ms`, `source`, `offline` (the Fixture's name, offline runs only), `symbol`, `setup`, `day`, `status` (`waiting`, `triggered`, `expired`, `no-data`), `reason`, `level`, `opening_range` (`start_ms`, `end_ms`, `high`, `low`, or `null`), `trigger` (`open_ms`, `closed_ms`, `price`, `pct_over`, `volume_x`, or `null`), `last` and `forming`. The exit planner (#8) reads the entry price from `trigger.price`. A refused run writes nothing.
 
 ## Exit planner (`trader-exit`)
 
