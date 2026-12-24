@@ -1,6 +1,6 @@
 # Spec: crypto day-trader re-platforming
 
-Status: agreed 2026-12-23. Source intent: [intent.md](intent.md). Vocabulary: [GLOSSARY.md](../GLOSSARY.md). Decisions with lasting trade-offs: [ADR 0001](../docs/adr/0001-shared-code-is-copied-per-skill.md), [ADR 0002](../docs/adr/0002-spot-long-only-no-perps.md), [ADR 0003](../docs/adr/0003-binance-opoco-via-official-mcp.md), [ADR 0004](../docs/adr/0004-decimal-numbers-and-decimal-strings.md), [ADR 0005](../docs/adr/0005-moments-are-utc-milliseconds.md), [ADR 0006](../docs/adr/0006-a-bar-is-closed-by-time-and-never-invented.md), [ADR 0007](../docs/adr/0007-net-risk-is-computed-and-sized-in-one-block.md), [ADR 0008](../docs/adr/0008-market-data-comes-through-one-source-passed-down-from-main.md), [ADR 0009](../docs/adr/0009-net-risk-is-fixed-by-the-risk-pass.md), [ADR 0010](../docs/adr/0010-fill-rules-walk-a-position-over-bars.md).
+Status: agreed 2026-12-23. Source intent: [intent.md](intent.md). Vocabulary: [GLOSSARY.md](../GLOSSARY.md). Decisions with lasting trade-offs: [ADR 0001](../docs/adr/0001-shared-code-is-copied-per-skill.md), [ADR 0002](../docs/adr/0002-spot-long-only-no-perps.md), [ADR 0003](../docs/adr/0003-binance-opoco-via-official-mcp.md), [ADR 0004](../docs/adr/0004-decimal-numbers-and-decimal-strings.md), [ADR 0005](../docs/adr/0005-moments-are-utc-milliseconds.md), [ADR 0006](../docs/adr/0006-a-bar-is-closed-by-time-and-never-invented.md), [ADR 0007](../docs/adr/0007-net-risk-is-computed-and-sized-in-one-block.md), [ADR 0008](../docs/adr/0008-market-data-comes-through-one-source-passed-down-from-main.md), [ADR 0009](../docs/adr/0009-net-risk-is-fixed-by-the-risk-pass.md), [ADR 0010](../docs/adr/0010-fill-rules-walk-a-position-over-bars.md), [ADR 0011](../docs/adr/0011-a-fingerprint-exists-only-for-a-proposal-in-exact-form.md).
 
 Capitalised terms (Trading Day, Pair, Net Risk, Order List, and so on) are used exactly as `GLOSSARY.md` defines them.
 
@@ -30,7 +30,7 @@ A crypto trader runs the full 11-skill workflow on Binance USDT Spot Pairs (BTCU
 Decided in issue #21. Vocabulary: **Shared Block** and **BlockError** in `GLOSSARY.md`.
 
 - **Markers**: `# --- shared: <name> ---` and `# --- end shared: <name> ---`, at column 0, around top-level code only. Blocks never nest, and a file carries each block at most once.
-- **Names**: kebab-case, named for what the block is, not for which skill uses it. Planned set: `clock`, `market-data`, `closed-bars`, `precision`, `dns`, `fingerprint`, `net-risk`, `fill-rules`, `errors`, plus the existing `proxy-equities`. An interface ticket may rename its block when it settles the interface.
+- **Names**: kebab-case, named for what the block is, not for which skill uses it. Planned set: `clock`, `market-data`, `closed-bars`, `precision`, `dns`, `order-list`, `net-risk`, `fill-rules`, `errors`, plus the existing `proxy-equities`. An interface ticket may rename its block when it settles the interface.
 - **Self-contained**: a block puts the standard-library imports it needs at its own top. It may use another block (`market-data` uses `dns`, `precision` and `errors`), and every script that carries it then carries that block too.
 - **Error rule**: a block never prints, never calls `sys.exit`, and never reads arguments or config. It takes parameters, returns values and raises only `BlockError`, defined in the `errors` block (`class BlockError(Exception)`). Every script that carries a block that can raise also carries `errors`. Each script's `main()` catches `(<its own error>, BlockError)` and prints the message as one plain line, with a non-zero exit (the blocked-lookup line under Market data is one). Nothing in a block names a script's own error class, so the copies stay byte-identical.
 - **Identity test** (`tests/test_repo.py`): `SHARED_BLOCKS` lists every block and the exact scripts that carry it, and the blocks found must match it exactly, so a script cannot drop its markers unnoticed. Every copy of a block must match the others byte for byte, read in text mode so line endings do not count. An unclosed or orphaned marker, a nested block, a block twice in one file, or any line that looks like a marker but is not exactly the format (indented, trailing spaces, a name that is not kebab-case) fails the test. Which scripts must also carry `errors` or a block another block uses is kept by hand in `SHARED_BLOCKS`, not checked. A block carried by only one script is allowed, because each build issue creates a block in the first skill slice that uses it. Each build issue that adds or copies a block adds its entry to `SHARED_BLOCKS`.
@@ -140,7 +140,7 @@ Decided in issue #20 (ADR 0004). Vocabulary: **Decimal String** in `GLOSSARY.md`
 - **Writing**: the `precision` block also owns the writer, which formats with `format(x, "f")` (never `str(x)`, which writes `0.00000001` as `1E-8`). Scripts turn a `Decimal` into a Decimal String only through it, because `json.dumps` cannot write a `Decimal`.
 - **Ticks and steps**: read live as strings from `exchangeInfo` (`"0.01000000"`). A value is aligned when it is an exact multiple of its tick or step (`x % tick == 0` in `Decimal`), which also covers a tick that is not a power of ten.
 - **Rounding**: quantities always round down to the step. Prices round to the tick in a direction the caller names on every call (the block has no default), so each rule states whether it rounds toward the worse case. Each Order List price rounds toward the worse case for the trade (**Money: Net Risk**): the `net-risk` block's `entry_limit` rounds the entry limit up, and `trader-exit` (#8) names down for the stop and the take-profit.
-- **Canonical form**: once rounded, a price is written with exactly the decimal places of its tick and a quantity with exactly those of its step, counted on the normalized value (`max(0, -tick.normalize().as_tuple().exponent)`, so `"0.01000000"` gives 2 and `"10.00000000"` gives 0), in fixed-point notation with no exponent (BTCUSDT: price `"64250.01"`, quantity `"0.00150"`; a step of `"10.00000000"` gives `"1230"`). The canonical form is what goes into `trader/orders.json`, the Fingerprint and the broker, so one order has one spelling (the Fingerprint's fields are #28's to decide). `trader-risk`'s tick and step check blocks a value that is not in canonical form (`"0.0015"` on BTCUSDT is aligned but not canonical).
+- **Canonical form**: once rounded, a price is written with exactly the decimal places of its tick and a quantity with exactly those of its step, counted on the normalized value (`max(0, -tick.normalize().as_tuple().exponent)`, so `"0.01000000"` gives 2 and `"10.00000000"` gives 0), in fixed-point notation with no exponent (BTCUSDT: price `"64250.01"`, quantity `"0.00150"`; a step of `"10.00000000"` gives `"1230"`). The canonical form is what goes into `trader/orders.json`, the Fingerprint and the broker, so one order has one spelling (**Order List**, Fingerprint). `trader-risk`'s tick and step check (`off_grid`) blocks a value that is not in canonical form (`"0.0015"` on BTCUSDT is aligned but not canonical).
 - **USDT amounts** (Net Risk, Net Reward, cash, fees, profit and loss) have no tick. They stay unrounded through the arithmetic, and a limit compares the unrounded value whenever it is computed in the same run. They are written to `trader/` files at 8 decimal places (`ROUND_HALF_EVEN`, our choice; 8 places is Binance's balance precision) and shown to the user at 2 decimal places (`ROUND_HALF_UP`). A limit that reads stored figures back, such as Committed Risk summed from earlier entries, uses the stored 8-place values. A fee taken in the Coin follows **Money: Net Risk**: the quantity received rounds down to the step, so the fee is what is left over and never understated.
 - **Context**: blocks use the default `decimal` context (28 significant digits) and never change it; a script may not change the global context either. Addition, subtraction and multiplication of values at Binance's precision stay well inside 28 significant digits and are exact. Division (fee and percentage conversions, sizing) rounds at the 28th digit, so a result that must stay within a limit is checked after it is rounded to its step or tick, and sizing steps down one step when the check fails.
 
@@ -258,8 +258,8 @@ The OPOCO exit legs are checked by Binance only after the entry fills, against `
 
 Decided in issue #26 (ADR 0009). A trade has one Net Risk figure, the one Lock 1 passed.
 
-- **The risk check's figure is the trade's**: `trader-risk` computes `net_risk` with the `net-risk` block's `assess` from the Order List's own fields (**Money: Net Risk**). The budget and the exit planner compute it too, to size and to show it, but no other skill reads their figure as the trade's Net Risk: a `net_risk` in `orders.json` or the plan is display only, and the risk check ignores it.
-- **Stored in the PASS**: each Order List's result in `trader/state/risk.json` carries `net_risk` as an 8-place Decimal String (**Numbers**), next to its Fingerprint and verdict. It is present on every result for an entry, PASS or BLOCK, and `null` for an exit or a Flatten. A PASS for an entry without `net_risk` is not a valid Lock 1, and the broker shows the Order List as not ready.
+- **The risk check's figure is the trade's**: `trader-risk` computes `net_risk` with the `net-risk` block's `assess` from the Order List's own fields (**Money: Net Risk**). The budget and the exit planner compute it too, to size and to show it, but no other skill reads their figure as the trade's Net Risk: a `net_risk` in a Proposal's `plan` or in the plan file is display only, and the risk check ignores it.
+- **Stored in the PASS**: each Order List's result in `trader/state/risk.json` carries `net_risk` as an 8-place Decimal String (**Numbers**), next to its Fingerprint and verdict. Every result has the key. It is `null` for a Flatten, and for an entry that `read_order` refuses or whose prices or quantity are off the tick or step (always a BLOCK), because there is nothing sound to compute it on; every other entry, PASS or BLOCK, carries the figure. A PASS for an entry without `net_risk` is not a valid Lock 1, and the broker shows the Order List as not ready.
 - **Copied by the broker, never computed**: when `trader-broker` records the "yes", it copies `net_risk` from the PASS it matched by Fingerprint, string for string, into the log record (`trader/state/broker.json`), and carries it onto the placed record. It does not carry the `net-risk` block, and its ticket shows this figure (at 2 decimal places) as the trade's Net Risk. The equities `max_loss` field and helper go away.
 - **Which entries count**: Committed Risk for a Trading Day is the sum of `net_risk` over log records with status `placed`, kind `entry` (a placed buy with no `kind` counts as an entry) and that UTC Trading Day, read back as the stored 8-place values. An entry counts from the moment it is recorded as placed and stays counted, even if its all-or-nothing entry then expires unfilled. Records that were declined, denied or failed were never sent and do not count. Exits and Flatten orders never count.
 - **Within one run**: when the risk check passes several entries in one run, each later one is checked against the stored Committed Risk plus the unrounded `net_risk` of the entries already passed in that run.
@@ -290,21 +290,102 @@ Writes the plan: stop, take-profit, `max_hold_minutes`. Prices are rounded to th
 
 ## Budget (`trader-budget`)
 
-Sizes with the `net-risk` block's `size` (**Money: Net Risk**), passing the smallest of its spend limits as `max_spend_usdt`, and writes one proposed Order List to `trader/orders.json`. It blocks when the sized trade has any `failures`, or its cost is under `min_order_usdt`.
+Sizes with the `net-risk` block's `size` (**Money: Net Risk**), passing the smallest of its spend limits as `max_spend_usdt`, and writes one proposed Order List to `trader/orders.json` with the `order-list` block's `entry_order` (**Order List**). It blocks when the sized trade has any `failures`, or its cost is under `min_order_usdt`.
 
 ## Order List (the unit of every trade)
 
+Decided in issue #28 (ADR 0011). Vocabulary: **Order List**, **Flatten**, **Proposal** and **Fingerprint** in `GLOSSARY.md`.
+
 One Binance OPOCO order list (`POST /api/v3/orderList/opoco` semantics):
 
-- **Working**: BUY `LIMIT`, price = trigger price plus `entry_buffer_pct`, rounded up to the tick (`entry_limit`). All or nothing (`FOK`), so the exits never protect a partial fill. *Verify before building*: Binance accepts `FOK` on an OPOCO working order. If not, stop and decide again; do not substitute silently.
+- **Working**: BUY `LIMIT`, price = trigger price plus `entry_buffer_pct`, rounded up to the tick (`entry_limit`). All or nothing (`FOK`), so the exits never protect a partial fill. Binance's docs accept `FOK` on an OPOCO working order (issue #3); a signed Testnet order is still to confirm it (#30). If that contradicts the docs, stop and decide again; do not substitute silently.
 - **Pending**: SELL OCO, above = `LIMIT_MAKER` take-profit, below = `STOP_LOSS` (market trigger). The pending quantity is what the buy actually received after commission, rounded to the step (OPOCO does this; no manual `pendingQuantity`).
-- One **Fingerprint** (SHA-256 of all legs' exact fields plus `max_hold_minutes`) covers the whole Order List. The same function lives in `trader-risk` and `trader-broker` as a shared block.
-- `trader-risk` blocks any Pair whose `exchangeInfo` shows `opoAllowed: false`. It never falls back to an entry without exchange-side exits.
-- `portfolio.json` records the net base quantity actually held, so exits and Flatten orders match the real balance.
+- `trader-risk` blocks an entry on any Pair whose `exchangeInfo` shows `opoAllowed: false`. It never falls back to an entry without exchange-side exits.
+- `portfolio.json` records the net base quantity actually held, so exits and Flatten orders match the real balance. A Flatten sells it rounded down to the step; any remainder below one step cannot be sold and stays in the record.
+
+### Shape in `trader/orders.json`
+
+Each item of `orders` is a **Proposal**, a `dict` of one of two kinds. Its `order` holds Binance's own field names and exact strings, so what is shown, hashed and sent is one thing.
+
+An entry:
+
+```json
+{"kind": "entry",
+ "order": {"symbol": "BTCUSDT",
+   "workingType": "LIMIT", "workingSide": "BUY", "workingTimeInForce": "FOK",
+   "workingPrice": "64250.01", "workingQuantity": "0.00150",
+   "pendingSide": "SELL",
+   "pendingAboveType": "LIMIT_MAKER", "pendingAbovePrice": "65500.00",
+   "pendingBelowType": "STOP_LOSS", "pendingBelowStopPrice": "63600.00"},
+ "max_hold_minutes": 480,
+ "why": "...", "plan": {}}
+```
+
+A Flatten, a market sell of the held quantity after cancelling the exit legs:
+
+```json
+{"kind": "flatten",
+ "order": {"symbol": "BTCUSDT", "side": "SELL", "type": "MARKET", "quantity": "0.00149"},
+ "cancel_order_list_id": 1234,
+ "why": "..."}
+```
+
+- **Exact keys**: every key shown for its kind is required, except `why` and `plan`, and no other key is accepted (so a Flatten has no `plan`), in the Proposal or in its `order`. The values of `symbol`, prices and quantities vary; the other `order` values are fixed as shown. So a missing stop, a sell entry, a different order type or an extra field (`workingIcebergQty`, a client order id) is refused, never ignored.
+- **`why` and `plan`** are display only: optional, not hashed, and never read as the trade's figures. A `net_risk` the budget wants to show goes in `plan`.
+- **`cancel_order_list_id`** is the `orderListId` recorded for the open position, an integer of 0 or more (not a JSON `true` or `false`), or `null` when no exit legs are left to cancel. In paper, the broker gives each placed Order List an integer id of its own in the same field. The one "yes" covers the cancel and the sell, because the Coin has no stop between them.
+- **Client order ids** are refused until #17 shows what the official MCP's order tool accepts. Mapping `order` onto that tool's input is also #17's.
+
+### Block
+
+`order-list`, a pure Shared Block (no I/O, no clock). It uses `precision` and `errors`, so every script that carries it carries those too. Carried by `trader-budget` (#10, which creates it), `trader-risk` (#11) and `trader-broker` (#12). It takes the place of the planned `fingerprint` block.
+
+### Interface
+
+Four functions. `filters` is the `dict` the `net-risk` block takes (**Money: Net Risk**, Interface). Prices and quantities go in and come out as `Decimal`.
+
+- `entry_order(pair, entry, stop, take_profit, qty, max_hold_minutes, filters, why="", plan=None)`: an entry Proposal, written in canonical form (**Numbers**). Prices and quantity come in `assess`'s order. The budget calls it.
+- `flatten_order(pair, qty, cancel_order_list_id, filters, why="")`: a Flatten Proposal. The broker calls it.
+- `read_order(proposal)`: checks a Proposal and returns what it says, with its Fingerprint. The risk check and the broker read every Proposal through it, and nothing else reads the fields of `order`.
+- `off_grid(proposal, filters)`: the names of the `order` fields whose value is not in canonical form for the Pair's tick or step, in the order shown above, empty when all are. It runs `read_order`'s checks first.
+
+Both builders refuse (`BlockError`) a price or quantity off its tick or step rather than round it, and pass their result through `read_order`, so nothing they return can fail it.
+
+`read_order` raises `BlockError`, naming the field, unless all of these hold:
+
+- the keys and fixed values are exactly as above;
+- `symbol` is a Pair: capital letters and digits, ending in `USDT`;
+- prices and quantities are Decimal Strings above zero (a JSON number is refused, **Numbers**);
+- for an entry, `stop < entry < take_profit`, and `max_hold_minutes` is an integer above zero and a multiple of 5.
+
+It needs no `filters`, so it cannot tell whether a value is on the tick: that is `off_grid`'s. It returns a plain `dict`:
+
+| key | value |
+| --- | --- |
+| `kind` | `"entry"` or `"flatten"` |
+| `pair`, `qty` | the Pair and the quantity bought or sold |
+| `entry`, `stop`, `take_profit`, `max_hold_minutes` | entry only: the names `assess` and `enter` use for the same prices (`enter` calls the entry `limit`) |
+| `cancel_order_list_id` | Flatten only |
+| `fingerprint` | below |
+
+### Fingerprint
+
+The first 16 hex characters of the SHA-256 of the Proposal without `why` and `plan`, as JSON with sorted keys and no spaces (`json.dumps(core, sort_keys=True, separators=(",", ":"))`, UTF-8). It therefore covers `kind`, every field of `order`, and `max_hold_minutes` or `cancel_order_list_id`. It comes only from `read_order`; there is no separate function, so an order that was not checked has no Fingerprint. It holds no timestamp: re-running the budget on the same trade gives the same Fingerprint, not a second order that looks new.
+
+### Approving the same entry again
+
+An entry's Fingerprint gets one decision per Trading Day, with one exception: after its placed entry is recorded as expired unfilled, it may be approved again, with a risk PASS checked after that record and a new "yes". `risk.json` stores the moment of its run as `checked_ms`, and the broker compares it with the moment of the unfilled record. An entry that is placed and filled (or whose outcome is not recorded yet), declined, denied or failed stays closed until the next Trading Day. This rule is for entries only. A retry is a new placed entry, so it counts again toward `max_trades_per_day` and Committed Risk (ADR 0009).
+
+**Open, to settle before #12 is built**: whether a Flatten that was declined, denied or failed can be approved again the same Trading Day. The entry rule would lock a trader out of closing a position until the next day. The answer must also cover a Flatten whose cancel succeeded and whose sell failed, which leaves the Coin with no stop.
+
+### Not in the block
+
+- Rounding prices (`trader-exit`, `entry_limit`) and sizing (`net-risk`).
+- Venue filters, money limits, `opoAllowed` and live-price checks: `trader-risk` (#11).
+- Log statuses, the "yes" and the approval rule above: `trader-broker` (#12).
 
 ## Risk (`trader-risk`)
 
-PASS or BLOCK, per Order List, bound to its Fingerprint. Each result in `risk.json` carries the Order List's `net_risk` (**Daily accounting**, Where a trade's Net Risk lives). Checks:
+PASS or BLOCK, per Proposal in `orders.json`, bound to its Fingerprint. Each is read with the `order-list` block's `read_order`; one it refuses is a BLOCK with that message and a `null` Fingerprint, and the others are still checked. Each result in `risk.json` carries the Order List's `net_risk` (**Daily accounting**, Where a trade's Net Risk lives). Checks:
 
 - Net Risk vs `max_loss_per_trade_usdt`
 - Committed Risk vs `max_daily_loss_usdt`
@@ -314,22 +395,21 @@ PASS or BLOCK, per Order List, bound to its Fingerprint. Each result in `risk.js
 - cash, buffer, position and order size
 - an entry placed today with no `net_risk` in the broker log blocks every new entry (**Daily accounting**, Where a trade's Net Risk lives)
 - min notional and min quantity: the `net-risk` block's `failures` codes, with headroom on the exit legs (**Money: Net Risk**)
-- tick and step alignment
+- tick and step alignment, in canonical form (`off_grid`), checked before Net Risk is computed
 - `opoAllowed`
-- a stop always present
-- long only
+- a stop always present, and long only: `read_order` accepts no other entry
 - price freshness
 
-**Flatten** orders reduce risk: they skip the trade-count, daily-loss, missing-`net_risk` and quiet-hours checks, and they still go through all three Locks.
+**Flatten** orders reduce risk: they skip every check that limits an entry (Net Risk, reward-to-risk, trade count, daily loss, missing `net_risk`, quiet hours, cash, buffer, position and order size, `opoAllowed`), and they still go through all three Locks. What is checked is that the Flatten closes only what is held: `read_order` accepts it, `off_grid` is empty, its quantity is at most the quantity held, and its `cancel_order_list_id` is the one recorded for that position (`null` only when none is live).
 
 ## Order Gate and broker (`trader-broker`)
 
-- **Lock 1**: a `trader-risk` PASS today for this exact Fingerprint. For an entry, the PASS must carry `net_risk`, which the broker copies into its log at the "yes" and onto the placed record (**Daily accounting**, Where a trade's Net Risk lives).
-- **Lock 2**: an explicit "yes" for this one Order List, recorded word for word (existing `parse_yes` rules: no batch yes, no "ok"/"sure").
+- **Lock 1**: a `trader-risk` PASS today for this exact Fingerprint; a retry of an unfilled entry needs one checked after the unfilled record (**Order List**, Approving the same entry again). For an entry, the PASS must carry `net_risk`, which the broker copies into its log at the "yes" and onto the placed record (**Daily accounting**, Where a trade's Net Risk lives).
+- **Lock 2**: an explicit "yes" for this one Order List or Flatten, recorded word for word (existing `parse_yes` rules: no batch yes, no "ok"/"sure").
 - **Lock 3**: Claude's own MCP approval prompt for the order tool. The broker SKILL.md and the ticket say never to "always allow" the order tool. A test checks that the example MCP config does not pre-approve it. If the Binance Agentic sub-account offers "require approval on orders", turn it on as well.
 - **Live**: only Binance's official remote MCP server (`https://agent.binance.com/mcp/agentic`, OAuth) in a dedicated Agentic sub-account funded with only the USDT meant for trading. Revoke the authorization when not in use. No API keys on disk. **Live trading stays blocked until** someone signs in once and confirms that the server's `tools/list` has an order-list tool able to send this OPOCO (or an equivalent entry with exchange-side OCO exits). If it cannot, there is no live trading.
 - **Paper (default)**: local simulated fills in `ticket.py` through the `fill-rules` block, with catch-up before paper state is read (**Fill Rules**). No testnet.
-- **Max Hold**: when it runs out, `trader-alerts` rings. Closing is a Flatten, which needs a risk check, a "yes" and the MCP prompt. If nobody answers, the exchange stop and take-profit keep protecting the trade.
+- **Max Hold**: when it runs out, `trader-alerts` rings. Closing is a Flatten (`flatten_order`: cancel the exit legs, then sell, under one Fingerprint and one "yes", **Order List**), which needs a risk check, a "yes" and the MCP prompt. If nobody answers, the exchange stop and take-profit keep protecting the trade.
 - Third-party Binance MCP servers and `binance-cli` are not used (ADR 0003).
 
 ## Fill Rules (paper fills and the Time Machine)
@@ -431,13 +511,14 @@ House Clerk periodic transaction reports, filtered to crypto mentions and the Pr
 - New: every shared block is identical across the scripts that carry it and matches the `SHARED_BLOCKS` list, and malformed markers fail (ADR 0001, **Shared Blocks** above).
 - New: the example MCP config does not pre-approve the order tool.
 - New: the Fill Rules: all-or-nothing entry at the ask, or at the limit when the best ask's quantity is short, or none; stop first on a bar that touches both; take-profit only strictly past; a stop gapped through fills at the open less slippage; only the stop in the entry's own bar; nothing fills in a gap; `market_exit` at a reference price; `walk` refuses bars out of order or off the grid; a trade entered at its limit realizes exactly `-net_risk` at the stop and `net_reward` at the take-profit; catch-up records an exit at the bar it filled in (**Fill Rules**).
-- New: every entry result in `risk.json` carries `net_risk`; the broker copies it string for string onto its yes and placed records; Committed Risk sums those copies (an unfilled entry still counts); and an entry placed today with no `net_risk` blocks new entries but not exits (**Daily accounting**, Where a trade's Net Risk lives).
+- New: every entry result in `risk.json` carries `net_risk` (`null` only when the entry is malformed or off the tick or step, always a BLOCK); the broker copies it string for string onto its yes and placed records; Committed Risk sums those copies (an unfilled entry still counts); and an entry placed today with no `net_risk` blocks new entries but not exits (**Daily accounting**, Where a trade's Net Risk lives).
+- New: the Order List block: changing any `order` field, `kind`, Max Hold or the list to cancel changes the Fingerprint, and changing `why` or `plan` does not; a missing, extra or altered field is refused; a JSON number where a Decimal String belongs is refused; `off_grid` names an aligned but non-canonical value; the builders refuse off-tick and off-step values; an unfilled entry can be approved again only with a later PASS and a new "yes", and one that filled, or was declined, denied or failed, cannot that day; a Flatten for more than is held, or naming the wrong order list, is blocked (**Order List**, **Risk**).
 - Reel-copy checks point at `developedbyjerry/day_trade_4_crypto`.
 - All tests run offline from recorded Binance Fixtures.
 
 ## Open checks before live trading
 
 1. Sign in to the official Binance MCP once, read `tools/list`, and confirm an order-list tool that can send the OPOCO Order List. Blocks live trading until done.
-2. Confirm Binance accepts `FOK` on the OPOCO working order (on testnet, or from the API docs). Blocks the Order List design until done.
+2. Binance accepts `FOK` on the OPOCO working order: yes from the API docs (issue #3). Confirm it with a signed Testnet order (#30).
 3. Confirm the account's actual fee rate (`GET /api/v3/account/commission` or the fee page) and set `taker_fee_pct` / `maker_fee_pct`.
 4. Confirm Binance's prohibited-countries list for the trader's country.

@@ -57,8 +57,12 @@ One trade as the venue sees it: an entry buy plus its take-profit and stop sell 
 _Avoid_: bracket, order (when the whole unit is meant)
 
 **Flatten**:
-Closing an open position early, for example when Max Hold runs out. It reduces risk, so entry limits never block it, but it still goes through the Order Gate.
+Closing an open position early, for example when Max Hold runs out: its exit legs are cancelled and the quantity held is sold at the market, under one Fingerprint and one "yes". It reduces risk, so entry limits never block it, but it still goes through the Order Gate.
 _Avoid_: auto-exit, force close
+
+**Proposal**:
+An Order List or a Flatten written down to be checked, before it has passed the Order Gate.
+_Avoid_: ticket, draft order
 
 **Fill Rules**:
 How a simulated trade fills, bar by bar and net of fees and slippage, the same for paper trading and the Time Machine. When a bar could have filled either exit, the Fill Rules assume the worse one.
@@ -79,7 +83,7 @@ One of the Order Gate's three independent checks: a risk PASS bound to the order
 _Avoid_: step, gate (for a single check)
 
 **Fingerprint**:
-A short hash of an order's exact broker fields, so a "yes" or a risk PASS applies only to the order that was checked.
+A short hash of everything a "yes" covers: every field sent to the broker, plus Max Hold for an Order List or the exit legs to cancel for a Flatten. A "yes" or a risk PASS applies only to the order that was checked. A Proposal with a missing or unexpected field has no Fingerprint.
 _Avoid_: order id, checksum
 
 ### Code
