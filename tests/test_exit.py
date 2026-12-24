@@ -1,271 +1,305 @@
-"""trader-exit tests. Bars for the ATR stop reuse tests/fixtures/trader-entry/
-(TSLA's real Oct 19 2026 five-minute bars, cut from Yahoo's chart JSON)."""
-
 import io
 import json
 import os
-import shutil
+import re
 import tempfile
 import unittest
-from contextlib import redirect_stdout, redirect_stderr
-from decimal import Decimal
+from contextlib import redirect_stderr, redirect_stdout
 
-from _load import load, FIX, ROOT
+from _load import FIX, ROOT, load
 
+entry = load("trader-entry", "entry")
 exitp = load("trader-exit", "exit")
 
-TSLA = os.path.join(FIX, "trader-entry", "TSLA-2026-10-19-5m.json")
-
-# trader/plan.json for the reel, exactly as the contract writes it
-REEL_PLAN = {"created_by": "trader-exit", "symbol": "TSLA", "side": "buy", "date": "2026-10-19", "setup": "orb",
-             "entry": 364.18, "entry_time": "10:15 AM", "entry_bar": 8, "interval": "5m",
-             "opening_range": {"high": 362.18, "low": 354.47, "minutes": 15},
-             "stop": 358.32, "stop_rule": "or_mid", "stop_label": "opening-range midpoint",
-             "target": 370.04, "target_r": 1.0, "target_label": "1R (one times the risk)",
-             "risk_per_share": 5.86, "reward_risk": 1.0, "flat_by": "15:55"}
-REEL_ENTRY = {"created_by": "trader-entry", "symbol": "TSLA", "setup": "orb", "side": "buy", "date": "2026-10-19",
-              "status": "triggered", "time": "10:15 AM", "bar_start": "10:10", "bar_index": 8, "price": 364.18,
-              "level": 362.18, "interval": "5m", "opening_range": {"high": 362.18, "low": 354.47, "minutes": 15},
-              "source": "yahoo", "checked_at": "2026-10-19T14:15:00Z"}
+WINTER = os.path.join(FIX, "binance", "2026-12")  # the core five: 5m bars Dec 20 to 22 2026, and exchangeInfo
+NOW = "2026-12-22 15:41Z"                         # BTCUSDT triggered at 15:40 at 45594.83, range 45248.2 to 45510
+at = exitp.parse_moment
 
 
-def run(mod, argv):
-    out, err = io.StringIO(), io.StringIO()
-    with redirect_stdout(out), redirect_stderr(err):
-        code = mod.main(argv)
-    return code, out.getvalue(), err.getvalue()
-
-
-def c(entry_px, stop, target="2R", oh=362.18, ol=354.47, atr=None, n=None):
-    sr, sp = exitp.parse_stop(stop)
-    tr, tp = exitp.parse_target(target)
-    return exitp.compute(entry_px, sr, sp, tr, tp, oh, ol, atr, n)
-
-
-class Math(unittest.TestCase):
-    def test_the_reel_or_mid_1r(self):
-        p = c(364.18, "or-mid", "1R")
-        self.assertEqual(p["stop"], Decimal("358.32"))           # floor(358.325)
-        self.assertEqual(p["risk"], Decimal("5.86"))
-        self.assertEqual(p["target"], Decimal("370.04"))
-        self.assertEqual(p["reward_risk"], Decimal("1.00"))
-        self.assertEqual(p["target_label"], "1R (one times the risk)")
-        self.assertIn("rounded down", p["stop_detail"])
-
-    def test_the_default_2r(self):
-        p = c(364.18, "or-mid")
-        self.assertEqual(p["target"], Decimal("375.90"))
-        self.assertEqual(p["target_label"], "2R (two times the risk)")
-
-    def test_raw_yahoo_floats_give_the_same_cents(self):
-        p = c(364.1759948730469, "or-mid", "1R", 362.17999267578125, 354.4700012207031)
-        self.assertEqual((p["entry"], p["stop"], p["target"]), (Decimal("364.18"), Decimal("358.32"), Decimal("370.04")))
-
-    def test_other_stops(self):
-        p = c(364.18, "or-low")
-        self.assertEqual((p["stop"], p["risk"], p["target"]), (Decimal("354.47"), Decimal("9.71"), Decimal("383.60")))
-        p = c(364.18, "price:358.329")
-        self.assertEqual(p["stop"], Decimal("358.32"))              # rounds away from the entry
-        p = c(364.18, "pct:1")
-        self.assertEqual((p["stop"], p["risk"], p["target"]), (Decimal("360.53"), Decimal("3.65"), Decimal("371.48")))
-        p = c(364.18, "atr:1.5", atr=3.2181, n=9)
-        self.assertEqual(p["stop"], Decimal("359.35"))              # 364.18 - 4.82715 = 359.35285
-        self.assertEqual(p["stop_label"], "1.5 x ATR(9) under the entry")
-
-    def test_target_rounds_half_up_and_price_targets(self):
-        p = c(100, "price:99.01", "1.5R", None, None)
-        self.assertEqual(p["target"], Decimal("101.49"))            # 100 + 1.485
-        self.assertEqual(p["target_label"], "1.5R (1.5 times the risk)")
-        p = c(364.18, "or-mid", "price:372")
-        self.assertEqual(p["reward_risk"], Decimal("1.33"))
-        self.assertEqual(p["target_label"], "your price (1.33R)")
-        self.assertEqual(p["target_r"], Decimal("1.33"))
-
-    def test_refusals_say_why(self):
-        cases = [("price:364.18", "2R", "at or above the entry"),
-                 ("price:365", "2R", "at or above the entry"),
-                 ("or-mid", "price:364", "at or below the entry"),
-                 ("price:364.01", "2R", "too tight to survive the spread"),
-                 ("pct:0.04", "2R", "too tight to survive the spread")]
-        for stop, target, why in cases:
-            with self.assertRaises(exitp.PlanError) as cm:
-                c(364.18, stop, target)
-            self.assertIn(why, str(cm.exception), stop)
-        # 0.05% of 364.18 is 0.182: a $0.19 risk is allowed, $0.18 is not
-        self.assertEqual(c(364.18, "price:363.99")["risk"], Decimal("0.19"))
-        with self.assertRaises(exitp.PlanError):
-            c(364.18, "price:364.00")
-        with self.assertRaises(exitp.PlanError):
-            c(358.00, "or-mid")                                     # the midpoint is above this entry
-        for bad in ("mid-ish", "pct:100", "price:0", "atr:-1"):
-            with self.assertRaises(exitp.PlanError):
-                exitp.parse_stop(bad)
-        for bad in ("0R", "R", "lots", "price:x"):
-            with self.assertRaises(exitp.PlanError):
-                exitp.parse_target(bad)
-        with self.assertRaises(exitp.PlanError):
-            c(364.18, "or-mid", oh=None, ol=None)
-        with self.assertRaises(exitp.PlanError):
-            c(364.18, "or-mid", oh=354.47, ol=362.18)
-
-    def test_atr_on_the_session_bars(self):
-        ch = exitp.load_chart("TSLA", "5m", None, TSLA)
-        day = exitp.datetime.date(2026, 10, 19)
-        bars = exitp.session_bars(ch, day, "5m", upto_slot=8)
-        self.assertEqual(len(bars), 9)                              # 9:30 ... the 10:10 entry bar
-        # by hand: the true range of each bar, the first one without the overnight gap
-        trs, prev = [], None
-        for b in bars:
-            r = b["h"] - b["l"]
-            if prev is not None:
-                r = max(r, abs(b["h"] - prev), abs(b["l"] - prev))
-            trs.append(r)
-            prev = b["c"]
-        self.assertAlmostEqual(trs[0], 362.18 - 354.47, places=4)
-        atr, n = exitp.atr_of(bars)
-        self.assertEqual(n, 9)
-        self.assertAlmostEqual(atr, sum(trs) / 9, places=9)
-        self.assertAlmostEqual(atr, 3.2182, places=4)
-        # later in the day it uses the last 14 bars; the file's in-progress 10:45 bar and tick never count
-        all_bars = exitp.session_bars(ch, day, "5m")
-        self.assertEqual(len(all_bars), 15)
-        self.assertEqual(exitp.atr_of(all_bars)[1], 14)
-
-
-class Cli(unittest.TestCase):
+class Command(unittest.TestCase):
+    """The exit planner's command line, in a temporary working folder."""
     def setUp(self):
-        self.d = tempfile.mkdtemp()
-        self.cwd = os.getcwd()
-        os.chdir(self.d)
-        os.mkdir("trader")
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.addCleanup(os.chdir, os.getcwd())
+        os.chdir(tmp.name)
 
-    def tearDown(self):
-        os.chdir(self.cwd)
-        shutil.rmtree(self.d)
+    def run_script(self, script, *argv):
+        out, err = io.StringIO(), io.StringIO()
+        with redirect_stdout(out), redirect_stderr(err):
+            code = script.main(list(argv))
+        return code, out.getvalue(), err.getvalue()
 
-    def write(self, path, doc):
-        with open(path, "w") as fh:
-            json.dump(doc, fh)
+    def run_plan(self, *argv, now=NOW, folder=WINTER):
+        return self.run_script(exitp, "plan", "--offline", folder, "--now", now, *argv)
 
-    def plan(self, *args):
-        return run(exitp, ["plan", "--now", "2026-10-19 10:16"] + list(args))
+    def time_entry(self, pair="BTCUSDT", now="2026-12-22 15:40Z", *more):
+        """trader/entry.json, as the entry timer writes it."""
+        self.run_script(entry, "check", pair, "--offline", WINTER, "--now", now, "--write", *more)
 
-    def read_plan(self):
-        with open(os.path.join("trader", "plan.json")) as fh:
+    def plan(self, *argv, **where):
+        code, out, err = self.run_plan("--json", *argv, **where)
+        self.assertEqual((code, err), (0, ""))
+        return json.loads(out)
+
+    def refused(self, *argv, **where):
+        """A run with no plan: one plain line, a non-zero exit, nothing written."""
+        code, out, err = self.run_plan(*argv, "--write", **where)
+        self.assertEqual((code, out, len(err.splitlines())), (1, "", 1), err)
+        self.assertFalse(os.path.exists(os.path.join("trader", "plan.json")))
+        return err.strip()
+
+    def write(self, name, doc):
+        os.makedirs("trader", exist_ok=True)
+        with open(os.path.join("trader", name), "w", encoding="utf-8") as fh:
+            fh.write(doc if isinstance(doc, str) else json.dumps(doc))
+
+    def read(self, name):
+        with open(os.path.join("trader", name), encoding="utf-8") as fh:
             return json.load(fh)
 
-    def test_an_entry_file_to_a_plan(self):
-        self.write(os.path.join("trader", "entry.json"), REEL_ENTRY)
-        code, text, err = self.plan("--stop", "or-mid", "--target", "1R", "--write")
-        self.assertEqual(code, 0, err)
-        p = self.read_plan()
-        for k, v in REEL_PLAN.items():
-            self.assertEqual(p[k], v, k)
-        self.assertIn("Stop          $358.32  opening-range midpoint", text)
-        self.assertIn("Target        $370.04  1R (one times the risk)", text)
-        self.assertIn("Risk a share  $5.86 (1.61% of the entry)", text)
-        self.assertIn("Reward:risk   1.0", text)
-        self.assertIn("Flat by       15:55", text)
-        self.assertIn("not a guarantee", text)
-        self.assertIn("/trader-timemachine", text)
-        self.assertNotIn("pro" + "fit", text.lower())   # never on screen
-        code, text, _ = self.plan("--write")                       # the defaults: or-mid, 2R
-        self.assertEqual(self.read_plan()["target"], 375.90)
-        self.assertEqual(self.read_plan()["target_r"], 2.0)
-        code, text, _ = run(exitp, ["show", "--now", "2026-10-19 10:20"])
-        self.assertEqual(code, 0)
-        self.assertIn("$375.90", text)
-        self.assertNotIn("not today", text)
-        code, text, _ = run(exitp, ["show", "--now", "2026-10-20 10:20"])
-        self.assertIn("not today", text)
 
-    def test_manual_flags_and_json(self):
-        code, text, _ = self.plan("--symbol", "tsla", "--entry", "364.18", "--or-high", "362.18", "--or-low", "354.47",
-                                  "--time", "10:15", "--entry-bar", "8", "--date", "2026-10-19", "--target", "1R",
-                                  "--json")
-        self.assertEqual(code, 0)
-        p = json.loads(text)
-        for k, v in REEL_PLAN.items():
-            self.assertEqual(p[k], v, k)
-        self.assertEqual(p["warnings"], [])
+class Plan(Command):
+    """The expected figures were computed apart from the script, in exact fractions."""
 
-    def test_atr_stop_reads_bars(self):
-        self.write(os.path.join("trader", "entry.json"), REEL_ENTRY)
-        code, text, err = self.plan("--stop", "atr:1.5", "--offline", TSLA, "--json")
-        self.assertEqual(code, 0, err)
-        p = json.loads(text)
-        self.assertEqual((p["stop"], p["risk_per_share"], p["target"]), (359.35, 4.83, 373.84))
-        self.assertEqual((p["stop_rule"], p["atr_bars"]), ("atr", 9))
-        self.assertAlmostEqual(p["atr"], 3.2182, places=4)
-        code, _, err = self.plan("--stop", "atr:1.5", "--offline", TSLA, "--entry-bar", "1")
+    def test_an_entry_becomes_a_net_plan_on_the_tick(self):
+        self.time_entry()
+        code, out, err = self.run_plan("--write")
+        self.assertEqual((code, err), (0, ""))
+        plan = self.read("plan.json")
+        self.assertEqual((plan["created_by"], plan["created_ms"], plan["source"], plan["offline"]),
+                         ("trader-exit", at(NOW), "binance", "2026-12"))
+        self.assertEqual((plan["symbol"], plan["setup"], plan["day"]), ("BTCUSDT", "orb", "2026-12-22"))
+        self.assertEqual(plan["trigger"], {"price": "45594.83", "open_ms": at("2026-12-22 15:35Z"),
+                                           "closed_ms": at("2026-12-22 15:40Z")})
+        # the limit is 0.05% over the trigger, rounded up; the stop is the range midpoint
+        self.assertEqual((plan["entry"], plan["stop"], plan["take_profit"], plan["max_hold_minutes"]),
+                         ("45617.63", "45379.10", "46417.81", 480))
+        self.assertEqual(plan["figures"], {
+            "qty": "0.08768", "exit_qty": "0.08759", "cost": "3999.75379840", "entry_fee": "4.10558670",
+            "stop_fee": "3.97276799", "stop_slippage": "1.98737768", "tp_fee": "4.06573598",
+            "net_risk": "30.95857508", "net_reward": "61.91644352", "failures": []})
+        self.assertEqual(plan["reward_risk"], "1.9999")        # rounding the take-profit down keeps it under 2
+        self.assertNotIn("flat_by", plan)
+        self.assertIn("Wrote", out)
+
+    def test_the_plan_in_words(self):
+        self.time_entry()
+        _, out, _ = self.run_plan()
+        for says in ("BTCUSDT", "45617.63", "45379.10", "46417.81", "30.96 USDT", "61.92 USDT", "1.9999", "0.08768 BTC)",
+                     "480 minutes", "not a guarantee", "Nothing was placed", "/trader-timemachine"):
+            self.assertIn(says, out)
+        self.assertNotIn("flat", out.lower())
+        self.assertFalse(os.path.exists(os.path.join("trader", "plan.json")))
+
+    def test_reward_to_risk_falls_as_costs_rise(self):
+        self.time_entry()
+        asked = ["--target", "price:46000"]
+        self.write("config.json", '{"taker_fee_pct": 0, "maker_fee_pct": 0, "slippage_pct": 0, "entry_buffer_pct": 0}')
+        # 405.17 over a risk of 215.73 per Coin, with nothing taken off
+        self.assertEqual(self.plan(*asked)["reward_risk"], "1.8781")
+        self.write("config.json", {})
+        self.assertEqual(self.plan(*asked)["reward_risk"], "0.8190")
+
+    def test_other_stops(self):
+        self.time_entry()
+        for rule, stop, take_profit in (("or-low", "45248.20", "46679.48"), ("pct:1", "45138.88", "46898.01"),
+                                        ("atr:1.5", "45351.89", "46472.21"), ("price:45379.109", "45379.10", "46417.81")):
+            plan = self.plan("--stop", rule)
+            self.assertEqual((plan["stop"], plan["take_profit"], plan["stop_rule"]), (stop, take_profit, rule))
+
+    def test_the_tick_is_the_pairs_own(self):
+        self.time_entry("XRPUSDT", "2026-12-22 15:45Z")
+        plan = self.plan(now="2026-12-22 15:46Z")
+        self.assertEqual((plan["trigger"]["price"], plan["entry"], plan["stop"]), ("0.7456", "0.7460", "0.7426"))
+        self.assertRegex(plan["take_profit"], r"^0\.\d{4}$")
+
+    def test_a_losing_ratio_rounds_down_too(self):
+        self.time_entry()
+        self.assertEqual(self.plan("--target", "price:45650")["reward_risk"], "-0.1702")  # -5.26878190 / 30.95857508
+
+    def test_a_price_target_rounds_down(self):
+        self.time_entry()
+        plan = self.plan("--target", "price:46417.819")
+        self.assertEqual((plan["take_profit"], plan["reward_risk"], plan["target_rule"]),
+                         ("46417.81", "1.9999", "price:46417.819"))
+
+    def test_a_thin_reward_is_a_note_not_a_refusal(self):
+        self.time_entry()
+        self.assertEqual(self.plan()["notes"], [])
+        plan = self.plan("--target", "1R")
+        self.assertEqual((plan["take_profit"], plan["reward_risk"]), ("46064.01", "0.9999"))
+        self.assertIn("min_reward_risk", plan["notes"][0])
+
+    def test_figures_are_for_the_config_order_size(self):
+        self.time_entry()
+        self.write("config.json", {"max_order_usdt": 5})
+        plan = self.plan()
+        self.assertEqual((plan["figures"]["qty"], plan["figures"]["failures"]),
+                         ("0.00010", ["entry_min_notional", "exit_min_notional"]))
+        self.assertIn("too small for Binance", " ".join(plan["notes"]))
+        self.write("config.json", {"max_order_usdt": 0.1})
+        self.assertIn("max_order_usdt", self.refused())
+
+    def test_a_pair_and_a_price_without_an_entry_file(self):
+        plan = self.plan("btcusdt", "--entry", "45594.83", "--or-high", "45510", "--or-low", "45248.2")
+        self.assertEqual((plan["setup"], plan["entry"], plan["stop"], plan["take_profit"]),
+                         ("orb", "45617.63", "45379.10", "46417.81"))
+        self.assertEqual(plan["trigger"], {"price": "45594.83", "open_ms": None, "closed_ms": None})
+        plan = self.plan("BTCUSDT", "--entry", "45594.83", "--stop", "pct:1")
+        self.assertEqual((plan["setup"], plan["opening_range"], plan["stop"]), ("level", None, "45138.88"))
+
+    def test_planning_ahead_of_a_waiting_entry(self):
+        self.time_entry(now="2026-12-22 15:30Z")
+        self.assertIn("BTCUSDT is waiting, not triggered", self.refused())
+        plan = self.plan("--entry", "45520")
+        self.assertEqual((plan["stop"], plan["trigger"]["price"], plan["trigger"]["closed_ms"]),
+                         ("45379.10", "45520", None))
+
+    def test_an_entry_from_another_trading_day_says_so(self):
+        self.time_entry()
+        self.assertIn("2026-12-22", self.plan(now="2026-12-23 00:05Z")["notes"][0])
+
+
+class MaxHold(Command):
+    def test_from_the_config_or_the_flag(self):
+        self.time_entry()
+        self.write("config.json", {"max_hold_minutes": 240})
+        self.assertEqual(self.plan()["max_hold_minutes"], 240)
+        self.assertEqual(self.plan("--max-hold", "1445")["max_hold_minutes"], 1445)  # it may cross midnight
+
+    def test_anything_but_whole_bars_is_refused(self):
+        self.time_entry()
+        for bad in ("7", "482", "0", "-5", "4h", "5.0"):
+            self.assertIn("multiple of 5", self.refused("--max-hold=" + bad), bad)
+        for bad in (481, 0, "480", 480.5, True, None):
+            self.write("config.json", {"max_hold_minutes": bad})
+            self.assertIn("max_hold_minutes in ", self.refused(), bad)
+
+
+class Refusals(Command):
+    def test_stops_and_targets_that_cannot_work(self):
+        self.time_entry()
+        for argv, says in ((["--stop", "price:45594.83"], "under the entry"), (["--stop", "price:45700"], "under the entry"),
+                           (["--stop", "price:45594"], "too tight"), (["--stop", "pct:0.04"], "too tight"),
+                           (["--stop", "price:0.001"], "above 0"), (["--stop", "atr:9999"], "above 0"),
+                           (["--target", "price:45600"], "above the entry limit"),
+                           (["--stop", "mid"], "--stop"), (["--stop", "pct:100"], "--stop"), (["--stop", "atr:0"], "--stop"),
+                           (["--target", "0R"], "--target"), (["--target", "lots"], "--target"),
+                           (["--target", "price:x"], "--target")):
+            self.assertIn(says, self.refused(*argv), argv)
+
+    def test_a_level_needs_a_stop_you_name(self):
+        self.time_entry("BTCUSDT", "2026-12-22 15:40Z", "--setup", "level", "--level", "45000")
+        self.assertIn("give --stop", self.refused())
+        self.assertIn("Opening Range", self.refused("--stop", "or-low"))
+
+    def test_entry_files_it_cannot_plan_from(self):
+        self.assertIn("/trader-entry", self.refused())
+        self.time_entry()
+        good = self.read("entry.json")
+        for doc, says in (("{nope", "not valid JSON"), ([], "not a JSON object"), (dict(good, symbol="TSLA"), "USDT Pair"),
+                          (dict(good, trigger=None), "trigger"), (dict(good, status="waiting"), "waiting"),
+                          (dict(good, trigger=dict(good["trigger"], price=45594.83)), "price"),
+                          (dict(good, trigger=dict(good["trigger"], closed_ms="x")), "closed_ms"),
+                          (dict(good, opening_range={"high": 1, "low": 2}), "high"),
+                          (dict(good, opening_range={"high": "1", "low": "2"}), "range high"),
+                          # the equities entry timer's file
+                          ({"symbol": "BTCUSDT", "setup": "orb", "status": "triggered", "price": 364.18}, "trigger")):
+            self.write("entry.json", doc)
+            self.assertIn(says, self.refused())
+
+    def test_the_command_line(self):
+        self.time_entry()
+        for argv, says in ((["BTCUSDT"], "--entry"), (["TSLA", "--entry", "5"], "USDT Pair"),
+                           (["BTCUSDT", "--entry", "x"], "--entry"), (["BTCUSDT", "--entry", "0"], "--entry"),
+                           (["BTCUSDT", "--entry", "45594", "--from", "x.json"], "not both"),
+                           (["BTCUSDT", "--entry", "45594", "--or-high", "45510"], "--or-low"),
+                           (["DOGEUSDT", "--entry", "1", "--stop", "pct:1"], "DOGEUSDT")):
+            self.assertIn(says, self.refused(*argv), argv)
+        # argparse would take a Pair after --write as the file's name
+        code, out, err = self.run_plan("--write", "BTCUSDT", "--entry", "45594.83")
+        self.assertEqual((code, out, os.path.exists("BTCUSDT")), (1, "", False))
+        self.assertIn(".json", err)
+        self.assertIn("before the entry triggered", self.refused(now="2026-12-22 15:39Z"))
+        code, _, err = self.run_script(exitp, "plan", "--offline", WINTER)
+        self.assertEqual((code, err.strip()), (1, "--offline needs --now"))
+        code, _, err = self.run_script(exitp, "plan", "--now", "2099-01-01 00:00Z")
         self.assertEqual(code, 1)
-        self.assertIn("at least 3 closed", err)
+        self.assertIn("in the future", err)
 
-    def test_refusals_from_the_cli(self):
-        self.write(os.path.join("trader", "entry.json"), dict(REEL_ENTRY, status="waiting", time=None, price=None,
-                                                              bar_index=None, bar_start=None))
-        code, _, err = self.plan()
+    def test_config_values_that_are_not_sound(self):
+        self.time_entry()
+        for key, bad in (("taker_fee_pct", "abc"), ("slippage_pct", -1), ("entry_buffer_pct", 100), ("maker_fee_pct", None),
+                         ("max_order_usdt", 0), ("min_reward_risk", "x")):
+            self.write("config.json", {key: bad})
+            self.assertIn(key, self.refused(), key)
+
+    def test_an_atr_stop_never_fills_a_gap(self):
+        self.time_entry()
+        with open("exchangeInfo.json", "w") as out, open(os.path.join(WINTER, "exchangeInfo.json")) as fh:
+            out.write(fh.read())
+        end, rows = at("2026-12-22 15:40Z"), []
+        for back in range(15, 0, -1):
+            open_ms = end - back * 300000
+            if back != 4:
+                rows.append([open_ms, "45500", "45600", "45400", "45500", "1", open_ms + 299999, "1", 1, "1", "1", "0"])
+        with open("klines-BTCUSDT-5m.json", "w") as fh:
+            json.dump({"start_ms": end - 15 * 300000, "end_ms": end + 60000, "klines": rows}, fh)
+        self.assertIn("14 of the 15", self.refused("--stop", "atr:1.5", folder="."))
+
+
+    def test_numbers_too_large_or_small_to_mean_anything(self):
+        self.time_entry()
+        for argv in (["--target", "1e999999R"], ["--stop", "atr:1e999999"], ["--stop", "price:1e-999999"]):
+            self.assertIn("out of range", self.refused(*argv), argv)
+
+    def test_a_failed_run_leaves_the_last_plan_alone(self):
+        self.time_entry()
+        self.run_plan("--write")
+        good = self.read("plan.json")
+        self.write("entry.json", json.dumps(dict(self.read("entry.json"), setup=1.5)))
+        code, out, err = self.run_plan("--write")
+        self.assertEqual((code, out, len(err.splitlines())), (1, "", 1), err)
+        self.assertIn("setup", err)
+        self.assertEqual(self.read("plan.json"), good)
+
+    def test_a_file_it_cannot_write_is_one_plain_line(self):
+        self.time_entry()
+        os.mkdir("folder.json")
+        for path in ("folder.json", os.path.join("trader", "entry.json", "plan.json")):
+            code, out, err = self.run_plan("--write", path)
+            self.assertEqual((code, out, len(err.splitlines())), (1, "", 1), err)
+            self.assertIn("can't write", err)
+
+
+class Show(Command):
+    def show(self, now=NOW):
+        return self.run_script(exitp, "show", "--now", now)
+
+    def test_shows_the_written_plan(self):
+        self.time_entry()
+        _, planned, _ = self.run_plan("--write")
+        code, out, err = self.show()
+        self.assertEqual((code, err), (0, ""))
+        self.assertIn(out.strip(), planned)
+        self.assertIn("46417.81", out)
+        self.assertIn("2026-12-22", self.show("2026-12-23 00:05Z")[1].splitlines()[-1])
+
+    def test_without_a_plan_it_can_read(self):
+        code, _, err = self.show()
         self.assertEqual(code, 1)
-        self.assertIn("TSLA is waiting, not triggered", err)
-        code, text, _ = self.plan("--entry", "362.19", "--json")    # plan ahead at the level
-        self.assertEqual(code, 0)
-        p = json.loads(text)
-        self.assertEqual((p["entry"], p["stop"], p["entry_time"]), (362.19, 358.32, None))
-
-        self.write(os.path.join("trader", "entry.json"), dict(REEL_ENTRY, setup="level", level=362.0))
-        code, _, err = self.plan()
-        self.assertIn("level setup has no opening-range stop", err)
-        self.assertEqual(self.plan("--stop", "pct:1")[0], 0)
-
-        code, _, err = self.plan("--side", "sell")
-        self.assertIn("v2 plans longs only", err)
-        self.write(os.path.join("trader", "entry.json"), dict(REEL_ENTRY, side="sell"))
-        code, _, err = self.plan()
-        self.assertIn("longs only", err)
-        code, _, err = self.plan("--stop", "price:364.10")
-        self.assertIn("longs only", err)
-        os.remove(os.path.join("trader", "entry.json"))
-        code, _, err = self.plan()
-        self.assertIn("no entry", err)
-        code, _, err = self.plan("--symbol", "TSLA")
-        self.assertIn("needs --entry", err)
-        code, _, err = self.plan("--symbol", "TSLA", "--from", "x.json", "--entry", "1")
-        self.assertIn("not both", err)
-        code, _, err = self.plan("--symbol", "TSLA", "--entry", "364.18", "--or-high", "362.18")
-        self.assertIn("both --or-high and --or-low", err)
-        self.assertNotIn("Traceback", err)
-
-    def test_flat_by_config_half_day_and_late_entries(self):
-        self.write(os.path.join("trader", "entry.json"), REEL_ENTRY)
-        self.write(os.path.join("trader", "config.json"), {"flat_by": "15:45", "min_reward_risk": 1.5})
-        code, text, _ = self.plan("--target", "1R", "--json")
-        p = json.loads(text)
-        self.assertEqual(p["flat_by"], "15:45")
-        self.assertIn("under your min_reward_risk 1.5", p["warnings"][0])
-        os.remove(os.path.join("trader", "config.json"))
-
-        half = dict(REEL_ENTRY, date="2026-11-27")
-        self.write(os.path.join("trader", "entry.json"), half)
-        code, text, _ = run(exitp, ["plan", "--now", "2026-11-27 10:16"])
-        self.assertEqual(code, 0)
-        self.assertIn("Flat by       12:55 ET", text)
-        self.assertIn("early close", text)
-        code, _, err = run(exitp, ["plan", "--now", "2026-11-27 10:16", "--flat-by", "14:00"])
-        self.assertEqual(code, 1)
-        self.assertIn("after the 1:00 PM close", err)
-
-        self.write(os.path.join("trader", "entry.json"), REEL_ENTRY)
-        code, _, err = self.plan("--flat-by", "16:30")
-        self.assertIn("after the 4:00 PM close", err)
-        self.write(os.path.join("trader", "entry.json"), dict(REEL_ENTRY, time="3:58 PM"))
-        code, _, err = self.plan()
-        self.assertEqual(code, 1)
-        self.assertIn("no time left to hold it", err)
-
-    def test_show_without_a_plan(self):
-        code, text, _ = run(exitp, ["show"])
-        self.assertEqual(code, 1)
-        self.assertIn("No plan", text)
+        self.assertIn("No plan", err)
+        self.time_entry()
+        good = self.plan()
+        for doc in ({"symbol": "TSLA", "stop": 358.32, "flat_by": "15:55"}, {"symbol": "BTCUSDT", "figures": 5},
+                    dict(good, stop=45379.1), dict(good, entry=45617), dict(good, max_hold_minutes=480.5),
+                    dict(good, figures=dict(good["figures"], net_risk=30.95857508)), dict(good, extra=1.5)):
+            self.write("plan.json", doc)
+            for form in ([], ["--json"]):
+                code, out, err = self.run_script(exitp, "show", "--now", NOW, *form)
+                self.assertEqual((code, out, len(err.splitlines())), (1, "", 1), err)
+                self.assertIn("make a new plan", err)
 
 
 class SkillDoc(unittest.TestCase):
@@ -274,14 +308,15 @@ class SkillDoc(unittest.TestCase):
             text = fh.read()
         with open(os.path.join(ROOT, "trader-risk", "SKILL.md"), encoding="utf-8") as fh:
             risk = fh.read()
-        self.assertTrue(text.startswith("---\nname: trader-exit\n"))
-        self.assertGreater(len(text.splitlines()), 60)
         self.assertEqual(text[text.index("## Safety"):], risk[risk.index("## Safety"):])
         low = " ".join(text.lower().split())
-        for must in ("before the entry", "a stop is a plan, not a guarantee", "day trading loses most people money", "/trader-timemachine", "/trader-budget", "longs only", "$358.32", "$370.04", "$5.86", "375.90", "too tight to survive the spread"):
+        for must in ("before the entry", "a stop is a plan, not a guarantee", "day trading loses most people money",
+                     "/trader-timemachine", "/trader-budget", "long only", "max hold", "net risk", "binance", "usdt",
+                     "45379.10", "46417.81", "30.96", "multiple of 5"):
             self.assertIn(must, low)
-        for never in ("\u2014", "tick " + "by tick", "real " + "time", "pro" + "fit"):
-            self.assertNotIn(never, low)
+        for gone in ("yahoo", "nyse", "tsla", "early close", "a share", "--flat-by", "15:55"):
+            self.assertNotIn(gone, low)
+        self.assertIsNone(re.search(r"\$\d", text))
 
 
 if __name__ == "__main__":

@@ -1,119 +1,147 @@
 ---
 name: trader-exit
 description: >-
-  Exit Planner. Sets your stop and your target before you enter, so you know
-  when to get out. Reads the entry from trader-entry (or a price you give),
-  puts the stop at the opening-range midpoint by default (or the range low,
-  your price, a percent, or a multiple of the ATR), rounds it down to the
-  cent, and sets the target at 2R (or 1R, or your price). Refuses a stop at or
-  above the entry, a target at or below it, or a stop too tight to survive the
-  spread, and says why. Writes trader/plan.json for the Time Machine, the
-  Budget Manager and Price Alerts. Long side only. Use when the user says
-  "where's my stop", "set my stop and target", "plan the exit", "when do I get
-  out", "stop loss", "what's my R", "risk reward", or right after
-  /trader-entry triggers, before /trader-timemachine.
-argument-hint: "[--stop or-mid|or-low|price:X|pct:X|atr:K] [--target 2R|1R|price:X]"
+  Exit Planner. Sets your stop, your take-profit and your Max Hold before you
+  enter, so you know how you get out. Reads the trigger from trader-entry (or
+  a USDT Pair and a price you give), puts the stop at the Opening Range
+  midpoint by default (or the range low, your price, a percent, or a multiple
+  of the ATR) and the take-profit at 2R, rounds both to the Pair's tick on
+  Binance, and shows Net Risk, Net Reward and reward-to-risk after fees and
+  slippage. Refuses a stop that is not under the entry or is too tight, and a
+  Max Hold that is not whole 5-minute bars, and says why. Writes
+  trader/plan.json for the Time Machine, the Budget Manager and Price Alerts.
+  Long only. It never places an order. Use when the user says "where's my
+  stop", "set my stop and target", "plan the exit", "when do I get out",
+  "stop loss", "what's my R", "risk reward", "how long do I hold", or right
+  after /trader-entry triggers, before /trader-timemachine.
+argument-hint: "[PAIR --entry PRICE] [--stop or-mid|or-low|price:X|pct:X|atr:K] [--target 2R|price:X] [--max-hold MINUTES]"
 ---
 
 # trader-exit
 
 The Exit Planner decides how a trade ends before it starts. The stop is where
-the setup has failed. The target is where you take what you came for. Both
-are set BEFORE the entry, written down and handed on, so nobody has to decide
-anything in the middle of a fast move. A stop is a plan, not a guarantee: a
-gap or a fast market can fill past it. Day trading loses most people money,
-and a neat plan does not change that.
+the setup has failed. The take-profit is where you take what you came for. Max
+Hold is how long you give it. All three are set BEFORE the entry, written down
+and handed on, so nobody has to decide anything in the middle of a fast move.
+A stop is a plan, not a guarantee: a gap or a fast market can fill past it.
+Day trading loses most people money, and a neat plan does not change that.
 
 `${CLAUDE_SKILL_DIR}` below is this skill's folder (where this SKILL.md lives).
 
 ```bash
-python3 "${CLAUDE_SKILL_DIR}/exit.py" plan                          # trader/entry.json: midpoint stop, 2R target
-python3 "${CLAUDE_SKILL_DIR}/exit.py" plan --stop or-mid --target 1R --write
-python3 "${CLAUDE_SKILL_DIR}/exit.py" plan --stop atr:1.5           # needs the session's bars (Yahoo or --offline)
-python3 "${CLAUDE_SKILL_DIR}/exit.py" plan --symbol TSLA --entry 364.18 --or-high 362.18 --or-low 354.47
+python3 "${CLAUDE_SKILL_DIR}/exit.py" plan --write                  # trader/entry.json: midpoint stop, 2R
+python3 "${CLAUDE_SKILL_DIR}/exit.py" plan --stop or-low --target 1.5R --write
+python3 "${CLAUDE_SKILL_DIR}/exit.py" plan --stop atr:1.5 --max-hold 240
+python3 "${CLAUDE_SKILL_DIR}/exit.py" plan BTCUSDT --entry 45594.83 --stop pct:1
 python3 "${CLAUDE_SKILL_DIR}/exit.py" show                          # the current trader/plan.json
 ```
 
-Other flags: `--flat-by 15:55`, `--json`, `--now "2026-10-19 10:15"` (New
-York time), `--entry PRICE` with a waiting entry.json to plan ahead, `--setup
-level`, `--offline FILE` (a saved Yahoo chart JSON for an ATR stop).
+Other flags: `--or-high` and `--or-low` (the Opening Range, with a Pair),
+`--from FILE` (another entry file), `--config FILE`, `--json`, `--now` (a past
+moment that says its zone: `Z`, an offset like `-05:00`, or ` NY`), and
+`--offline DIR` (recorded Binance answers, needs `--now`). `--entry PRICE`
+without a Pair plans ahead on a `trader/entry.json` that is still waiting.
+Exit code 0 with a plan, 1 when it was refused (the reason is one plain line).
 
 ## What it reads and writes
 
 | file | what |
 | --- | --- |
-| `trader/entry.json` | the trigger from trader-entry: symbol, entry price, time, bar, opening range |
-| `trader/config.json` | `flat_by` (15:55) and `min_reward_risk` (1.0: a note here, trader-risk enforces it) |
-| Yahoo chart API | only for an `atr:K` stop: the session's bars up to the entry bar, free and unofficial |
-| `trader/plan.json` | with `--write`: entry, stop and its rule, target and its R, risk a share, reward:risk, flat by. trader-timemachine, trader-budget and trader-alerts read it |
+| `trader/entry.json` | the trigger from trader-entry: the Pair, the price, its bar, the Opening Range |
+| `trader/config.json` | `max_hold_minutes` (480), `taker_fee_pct` and `maker_fee_pct` (0.10), `slippage_pct` and `entry_buffer_pct` (0.05), `max_order_usdt` (4000), `min_reward_risk` (1.0: a note here, trader-risk enforces it). Optional |
+| Binance market data | the Pair's tick and step, and the bars for an `atr:K` stop. Free, no key |
+| `trader/plan.json` | with `--write`: `symbol`, `day`, `trigger`, `entry`, `stop`, `take_profit`, `max_hold_minutes`, `figures`, `reward_risk`, `notes` and the rules behind them |
 
-## Stops and targets
+Prices, quantities and USDT amounts in the file are strings, exact to the
+tick, the step or 8 decimal places. Moments are UTC milliseconds.
+
+## The rules
 
 | stop | where it goes |
 | --- | --- |
-| `or-mid` | the opening-range midpoint (the default for an opening-range breakout) |
-| `or-low` | the opening-range low: wider, so fewer shares for the same max loss |
+| `or-mid` | the Opening Range midpoint (the default when there is an Opening Range) |
+| `or-low` | the Opening Range low: wider, so a smaller trade for the same max loss |
 | `price:X` | your price |
-| `pct:X` | X percent under the entry |
-| `atr:K` | K times the 14-bar ATR under the entry, on the session's bars up to the entry bar. With fewer than 14 bars by then it averages all of them and says so |
+| `pct:X` | X percent under the trigger price |
+| `atr:K` | K times the average true range of the 14 five-minute bars up to the trigger, under the trigger price. Refused when a bar is missing |
 
-A level setup has no opening range to lean on, so it needs a stop you name.
+A level setup has no Opening Range to lean on, so it needs a stop you name.
 
-- **Rounding.** The stop rounds AWAY from the entry to the cent (down, for a
-  long). Risk = entry minus stop. Target = entry + R x risk, rounded half up
-  to the cent. `2R` by default; `1R`, `1.5R` or `price:X` also work.
-- **Refused, with the reason.** A stop at or above the entry. A target at or
-  below it. A risk under 0.05% of the price: too tight to survive the
-  spread, normal wiggle would stop you out. An entry.json that has not
-  triggered (unless you give `--entry`). A short: v2 plans longs only.
-- **Flat by.** 15:55 by default (or `flat_by` in the config). Out by then,
-  win or lose, no overnight hold. On a 1:00 p.m. early close it moves up to
-  12:55. An entry at or after the flat-by time is refused.
+- **Entry.** The buy is all or nothing, with its limit at the trigger price
+  plus `entry_buffer_pct`, rounded up to the tick. Every figure assumes that
+  worst price.
+- **Net Risk** is what the trade loses if the stop is hit: the price move, the
+  entry fee, the exit fee and the slippage allowance.
+- **Net Reward** is what it gains if the take-profit fills, after both fees.
+  Reward-to-risk is Net Reward over Net Risk.
+- **Target.** `2R` puts the take-profit where Net Reward is 2 times Net Risk,
+  so it sits further away than 2 times the price distance. `1R`, `1.5R` or
+  `price:X` also work.
+- **Rounding.** The stop and the take-profit round down to the tick, so
+  rounding never flatters a plan. A `2R` plan therefore shows slightly under 2
+  (1.9999 on BTCUSDT, less on a Pair with a coarse tick), and a `1R` plan lands
+  just under a `min_reward_risk` of 1.
+- **Order size.** Figures are for an order of `max_order_usdt`. They are an
+  example: `/trader-budget` sizes the real trade.
+- **Max Hold** counts from the entry fill, 480 minutes by default. It must be a
+  multiple of 5, because trades are followed on 5-minute bars. It may run past
+  midnight UTC. When it runs out nothing sells by itself: the stop and the
+  take-profit stay in place until the user approves a Flatten.
+- **Refused, with the reason.** A stop at or above the trigger, or less than
+  0.05% under it (normal wiggle would stop you out). A take-profit at or below
+  the entry limit. An entry that has not triggered, unless you give `--entry`.
 
 ## Steps
 
 1. Run it right after `/trader-entry` triggers. Before that, `--entry PRICE`
    plans ahead at the level you expect.
-2. Use the default stop for an opening-range breakout unless the user names
+2. Use the default stop for an Opening Range breakout unless the user names
    another. A level setup needs one: ask.
-3. Run `exit.py plan --write`. Read back the entry, the stop and its rule,
-   the target and its rule, the risk a share, reward:risk and flat by.
-4. If it refuses, say the reason and the fix (a wider stop, a farther
-   target). Never loosen anything on your own.
+3. Run `exit.py plan --write`. Read back the entry limit, the stop and its
+   rule, the take-profit, Max Hold, Net Risk and reward-to-risk, and any note.
+4. If it refuses, say the reason and what would fix it. Never loosen anything
+   on your own.
 5. Say once that the stop is a plan, not a guarantee.
 6. Hand off to `/trader-timemachine` to replay the plan, then `/trader-budget`
-   to size it to the max loss per trade. Offer `/trader-alerts` for the stop,
-   the target and the flat-by time. Claude can keep `entry.py watch` running
-   in the background or on a `/loop` until a setup triggers, then come here.
+   to size it. Both, and `/trader-alerts`, refuse this file until their own
+   crypto versions land: if one does, say so and stop there.
 
-## Example: the reel
+If it prints `can't resolve data-api.binance.vision: your DNS is blocking it,
+see the README (Network)`, tell the user to follow the README's Network
+section. Do not work around the block.
 
-TSLA, Monday 2026-10-19. The entry is 364.18 at 10:15 AM (the 10:10 bar,
-bar 8) and the opening range is 354.47 to 362.18. `exit.py plan --stop
-or-mid --target 1R --write`:
+## Example
+
+BTCUSDT, Tuesday December 22 2026, real Binance bars, from the recording the
+tests use. The entry timer triggered at 15:40 UTC at 45594.83, over an Opening
+Range of 45248.2 to 45510:
 
 ```
-Exit plan: TSLA long, Mon 2026-10-19, opening-range breakout on 5-minute bars
-  Entry         $364.18 at 10:15 AM (bar 8)
-  Stop          $358.32  opening-range midpoint: ($362.18 + $354.47) / 2 = $358.325, rounded down
-  Target        $370.04  1R (one times the risk)
-  Risk a share  $5.86 (1.61% of the entry)
-  Reward:risk   1.0
-  Flat by       15:55 ET, win or lose: no overnight hold
+python3 exit.py plan --offline tests/fixtures/binance/2026-12 --now "2026-12-22 15:41Z"
+Exit plan: BTCUSDT long on Binance Spot, Trading Day 2026-12-22, trigger 45594.83 (triggered 2026-12-22T15:40:00Z).
+  Entry limit     45617.63  the trigger plus 0.05%, all or nothing
+  Stop            45379.10  the Opening Range midpoint
+  Take-profit     46417.81  2R: Net Reward 2 times Net Risk, rounded down
+  Max Hold        480 minutes (8h00) from the entry fill
+For an order of 3999.75 USDT (0.08768 BTC), after fees and slippage:
+  Net Risk        30.96 USDT if the stop is hit (entry fee 4.11, exit fee 3.97, slippage 1.99)
+  Net Reward      61.92 USDT if the take-profit fills (entry fee 4.11, exit fee 4.07)
+  Reward-to-risk  1.9999
+A stop is a plan, not a guarantee: a gap or a fast market can fill past it.
+Nothing was placed. Next: replay it with /trader-timemachine, then size it with /trader-budget.
 ```
 
-The default 2R target would be 364.18 + 2 x 5.86 = 375.90. trader-budget then
-sizes it: a $50 max loss per trade buys floor(50 / 5.86) = 8 shares.
+The price only has to fall 215.73 to reach the stop, about 18.92 USDT on this
+order. Fees, slippage and the entry buffer bring the Net Risk to 30.96.
 
 ## Rules
 
-- The stop and the target are set before the entry, never after.
+- The stop, the take-profit and Max Hold are set before the entry, never after.
 - Never move a stop further from the entry once the trade is on.
-- Plain numbers only: entry, stop, target, risk a share, reward:risk. It
-  never prints a P&L or a return.
+- Quote the net figures. Never give a reward-to-risk from prices alone.
 - Nothing here promises winning trades or money. A 1R target is not a
   prediction that the price gets there.
-- Long side only. v2 plans longs only.
+- Long only. If the user wants a short, say this pack does not trade them.
 
 ## What it never does
 

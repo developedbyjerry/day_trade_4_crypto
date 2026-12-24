@@ -89,7 +89,7 @@ Whether getting around a provider's block is allowed where you live is your call
 | `/trader-scanner` | Chart Scanner | Scans Binance USDT Pairs for setups: Opening Range breakouts at the New York open, flags, oversold bounces. |
 | `/trader-news` | News Monitor | Tracks breaking news on every stock you watch and flags what moves it. |
 | `/trader-entry` | Entry Timer | Watches a Binance USDT Pair's setup bar by bar and tells you the moment to get in. |
-| `/trader-exit` | Exit Planner | Sets your stop and your target before you enter, so you know when to get out. |
+| `/trader-exit` | Exit Planner | Sets your stop, your take-profit and your Max Hold before you enter, net of fees and slippage, so you know how you get out. |
 | `/trader-timemachine` | Time Machine | Replays every possible outcome of a trade before you risk a dollar: 10,000 simulated sessions plus every past time the setup fired. |
 | `/trader-risk` | Risk Manager | Checks every trade against your limits and stops anything over them. |
 | `/trader-budget` | Budget Manager | Sizes every position to your budget and your max loss per trade. |
@@ -156,7 +156,7 @@ python3 trader-scanner/scan.py orb                                     # Opening
 python3 trader-news/news.py --tickers TSLA --hours 12                  # headlines, 8-Ks, today's move
 python3 trader-entry/entry.py check BTCUSDT                            # waiting / triggered / expired
 python3 trader-entry/entry.py watch BTCUSDT                            # bar by bar until it triggers
-python3 trader-exit/exit.py plan --stop or-mid --target 1R --write     # -> trader/plan.json
+python3 trader-exit/exit.py plan --write                               # stop, take-profit, Max Hold -> trader/plan.json
 python3 trader-timemachine/timemachine.py run --write                  # 10,000 replays + the history
 python3 trader-budget/size.py --write                                  # -> trader/orders.json
 python3 trader-risk/check.py                                           # PASS / BLOCK per order
@@ -175,9 +175,10 @@ The tests run offline, on fixtures cut from real data: TSLA's 5-minute bars
 for the 60 days to October 19 2026, Yahoo's TSLA headlines that morning,
 Binance's bars for the core five Pairs, the House Clerk's 2026 index, real PTR text and
 real XBRL facts. They reproduce the numbers in the example above, except
-steps 1 and 3: those are from the equities version (`equities-v2`), and the
-scanner and the entry timer now read Binance. The exit planner cannot read the
-entry timer's new file until its own crypto version lands.
+steps 1, 3 and 4: those are from the equities version (`equities-v2`), and the
+scanner, the entry timer and the exit planner now read Binance. The Time
+Machine, the budget and the alerts cannot read the exit planner's new file
+until their own crypto versions land.
 
 ## Fine print
 
@@ -207,8 +208,8 @@ stop order can fill well past its price. The max loss shown is the loss at
 the stop price.
 
 **The data is free and unofficial.** Yahoo Finance's chart endpoint is not an
-official API: it can lag, change or rate-limit you. The scanner and the entry
-timer read Binance's 5-minute bars, not every tick. Check anything that
+official API: it can lag, change or rate-limit you. The scanner, the entry
+timer and the exit planner read Binance's 5-minute bars, not every tick. Check anything that
 matters against your broker before you act on it.
 
 **Day-trading rules.** FINRA removed the $25,000 pattern-day-trader minimum

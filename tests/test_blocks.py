@@ -17,6 +17,7 @@ from decimal import Decimal
 from _load import load
 
 scan = load("trader-scanner", "scan")
+exitp = load("trader-exit", "exit")
 BlockError = scan.BlockError
 D = Decimal
 
@@ -80,6 +81,83 @@ class Precision(unittest.TestCase):
                      lambda: scan.usdt_string(huge), lambda: scan.usdt_shown(huge)):
             with self.assertRaises(BlockError):
                 call()
+
+
+class NetRisk(unittest.TestCase):
+    """Every figure is worked by hand. The entry is 100, and a Coin sold at the stop 98 brings in
+    98 x 0.998 (slippage) x 0.999 (taker fee) = 97.706196 USDT."""
+    FILTERS = {"tick": D("0.01"), "step": D("0.001"), "min_qty": D("0.001"), "max_qty": D(100), "min_notional": D(5)}
+    COSTS = {"taker_fee_pct": D("0.10"), "maker_fee_pct": D("0.05"), "slippage_pct": D("0.20"),
+             "entry_buffer_pct": D("0.05")}
+
+    def assess(self, qty="1", entry="100", stop="98", take_profit="105", filters=None, costs=None):
+        return exitp.assess(D(entry), D(stop), D(take_profit), D(qty), dict(self.FILTERS, **filters or {}),
+                            dict(self.COSTS, **costs or {}))
+
+    def size(self, max_loss, max_spend, **filters):
+        return exitp.size(D(100), D(98), D(105), dict(self.FILTERS, **filters), self.COSTS, D(max_loss), D(max_spend))
+
+    def test_a_trade_is_net_of_both_fees_and_slippage(self):
+        trade = self.assess()
+        self.assertEqual({k: trade[k] for k in trade if k != "reward_risk"}, {
+            "qty": D(1), "exit_qty": D("0.999"), "cost": D(100), "entry_fee": D("0.1"),
+            "stop_proceeds": D("97.608489804"), "stop_fee": D("0.097706196"), "stop_slippage": D("0.195804"),
+            "tp_proceeds": D("104.8425525"), "tp_fee": D("0.0524475"),
+            "net_risk": D("2.391510196"), "net_reward": D("4.8425525"), "failures": []})
+        self.assertEqual(round(trade["reward_risk"], 4), D("2.0249"))
+
+    def test_the_fee_is_taken_from_the_coin_and_the_rest_rounds_down_to_the_step(self):
+        trade = self.assess("1.234")                          # 1.234 x 0.999 = 1.232766
+        self.assertEqual((trade["exit_qty"], trade["entry_fee"], trade["cost"]), (D("1.232"), D("0.2"), D("123.4")))
+
+    def test_slippage_only_costs_the_stop(self):
+        none, some = self.assess(costs={"slippage_pct": D(0)}), self.assess()
+        self.assertEqual(none["net_risk"], D("2.195902"))      # 100 - 0.999 x 98 x 0.999
+        self.assertEqual(none["net_reward"], some["net_reward"])
+
+    def test_the_entry_limit_is_the_trigger_plus_the_buffer_rounded_up(self):
+        self.assertEqual(exitp.entry_limit(D("45594.83"), self.FILTERS, self.COSTS), D("45617.63"))  # 45617.627415
+        self.assertEqual(exitp.entry_limit(D(100), self.FILTERS, self.COSTS), D("100.05"))
+
+    def test_exit_legs_need_headroom_over_the_venue_minimums(self):
+        # 0.09 leaves 0.089 to sell: 5.34 USDT at the stop, over the minimum of 5 but under 5.50
+        self.assertEqual(self.assess("0.09", stop="60")["failures"], ["exit_min_notional"])
+        self.assertEqual(self.assess("0.093", stop="60")["failures"], [])                      # 0.092 x 60 = 5.52
+        self.assertEqual(self.assess("0.010", "1000", "900", "1100", {"min_qty": D("0.01")})["failures"],
+                         ["exit_min_qty"])                                                     # sells 0.009
+        self.assertEqual(self.assess("0.04", stop="99")["failures"], ["entry_min_notional", "exit_min_notional"])
+        self.assertEqual(self.assess("100.001")["failures"], ["entry_max_qty"])
+
+    def test_size_steps_down_to_the_loss_cap(self):
+        trade = self.size("50", "100000")     # 50 / 2.391510196 is 20.907, but that quantity loses 50.008
+        self.assertEqual((trade["qty"], trade["bound_by"]), (D("20.903"), "max_loss"))
+        self.assertLessEqual(trade["net_risk"], 50)
+        self.assertGreater(self.assess("20.904")["net_risk"], 50)
+
+    def test_size_stops_at_whichever_cap_comes_first(self):
+        trade = self.size("50", "1000")
+        self.assertEqual((trade["qty"], trade["cost"], trade["bound_by"]), (D(10), D(1000), "max_spend"))
+        trade = self.size("1000000", "1000000000", max_qty=D("50.0005"))
+        self.assertEqual((trade["qty"], trade["bound_by"], trade["failures"]), (D(50), "max_qty", []))
+
+    def test_too_small_a_trade_comes_back_with_its_failures(self):
+        trade = self.size("0.01", "1000")
+        self.assertEqual((trade["qty"], trade["net_risk"], trade["reward_risk"], trade["bound_by"]),
+                         (0, 0, None, "max_loss"))
+        self.assertEqual(trade["failures"], ["entry_min_qty", "entry_min_notional", "exit_min_qty", "exit_min_notional"])
+
+    def test_malformed_input_is_refused(self):
+        for bad in ({"stop": "100"}, {"stop": "0"}, {"stop": "-1"}, {"take_profit": "100"}, {"stop": "98.001"},
+                    {"entry": "100.005"}, {"take_profit": "105.001"}, {"qty": "1.0001"}, {"qty": "-1"},
+                    {"costs": {"taker_fee_pct": D(100)}}, {"costs": {"slippage_pct": D(-1)}},
+                    {"costs": {"maker_fee_pct": 0.1}}, {"costs": {"entry_buffer_pct": None}}):
+            with self.assertRaises(exitp.BlockError, msg=bad):
+                self.assess(**bad)
+        for caps in (("0", "10"), ("10", "0")):
+            with self.assertRaises(exitp.BlockError):
+                self.size(*caps)
+        with self.assertRaises(exitp.BlockError):
+            exitp.entry_limit(D(0), self.FILTERS, self.COSTS)
 
 
 def ms(text):

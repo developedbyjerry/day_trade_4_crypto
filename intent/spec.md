@@ -164,8 +164,8 @@ Renamed (the pack is USDT-only, so the name says the unit): `max_order_usdt`, `m
 | `max_hold_minutes` | 480 | must be a multiple of 5 |
 | `no_entries_before` / `no_entries_after` | null | optional quiet hours, UTC `HH:MM` |
 | `taker_fee_pct` / `maker_fee_pct` | 0.10 / 0.10 | "confirm on your Binance fee page" |
-| `slippage_pct` | set at build time | applied to the stop and to market exits (Net Risk and the **Fill Rules**); the entry's room above the trigger is `entry_buffer_pct` |
-| `entry_buffer_pct` | set at build time | how far above the trigger the all-or-nothing entry limit sits |
+| `slippage_pct` | 0.05 | applied to the stop and to market exits (Net Risk and the **Fill Rules**); the entry's room above the trigger is `entry_buffer_pct` |
+| `entry_buffer_pct` | 0.05 | how far above the trigger the all-or-nothing entry limit sits |
 | `top_n` | 25 | scanner |
 | `min_24h_volume_usdt` | 50000000 | scanner |
 | `blocked` | [] | Pairs never scanned or ordered |
@@ -288,7 +288,15 @@ Same bar-by-bar behaviour on 5-minute Binance klines, anchored to the Opening Ra
 
 ## Exit planner (`trader-exit`)
 
-Writes the plan: stop, take-profit, `max_hold_minutes`. Prices are rounded to the Pair's tick (stop and take-profit down, **Money: Net Risk**), and figures are net of fees and slippage, from the `net-risk` block, which this slice creates. The plan's exits become the Order List's legs. There is no `flat_by`.
+Writes the plan: stop, take-profit, `max_hold_minutes`. Prices are rounded to the Pair's tick (stop and take-profit down, **Money: Net Risk**), and figures are net of fees and slippage, from the `net-risk` block, which this slice creates. The plan's exits become the Order List's legs. There is no `flat_by`. Settled in issue #8:
+
+- **Entry**: read from `trader/entry.json` (`trigger.price`), or a Pair with `--entry PRICE`. An entry that has not triggered is refused unless `--entry` gives a price to plan ahead at. The plan's `entry` is the Order List's limit, `entry_limit` of the trigger.
+- **Stops**: `or-mid` (the default with an Opening Range), `or-low`, `price:X`, `pct:X` and `atr:K`. The percent and the ATR count from the trigger price, not the limit. A stop must sit at least 0.05% under the trigger. The ATR is the plain average true range of the 14 bars up to the trigger, across midnight if needed; it reads 15 bars and is refused when any is missing (**Closed bars**, Gaps).
+- **Targets**: an `R` is a Net Risk, so `2R` (the default) puts the take-profit where Net Reward is 2 times Net Risk, then rounds it down to the tick. The rounded trade therefore shows slightly under 2, and a `1R` plan falls just under a `min_reward_risk` of 1.0. `price:X` rounds down too.
+- **Figures** come from `assess` at the quantity `max_order_usdt` buys (4000 by default). They are an example: the budget sizes the trade. A quantity that leaves nothing to sell after the fee is refused; venue-filter `failures` and a reward-to-risk under `min_reward_risk` are notes, since the budget and the risk check block on them.
+- **Max Hold**: `--max-hold`, or `max_hold_minutes` in the config. Anything but a whole number above zero and a multiple of 5 is refused.
+- **Defaults** without a config file are the example config's, including `slippage_pct` and `entry_buffer_pct` at 0.05. A config key set to `null` is refused.
+- **`trader/plan.json`** (also what `plan --json` prints): `created_by`, `created_ms`, `source`, `offline` (offline runs only), `symbol`, `setup`, `day` (the trigger's Trading Day), `trigger` (`price`, `open_ms`, `closed_ms`; the moments are `null` for a price given by hand), `opening_range` (`high`, `low`, or `null`), `entry`, `stop`, `take_profit` (canonical), `max_hold_minutes`, `stop_rule`, `stop_why`, `target_rule`, `costs`, `figures` (`qty`, `exit_qty`, `cost`, `entry_fee`, `stop_fee`, `stop_slippage`, `tp_fee`, `net_risk`, `net_reward`, `failures`), `reward_risk` (4 places, rounded down) and `notes`. `costs`, `figures` and `reward_risk` are display only: the budget and the risk check compute their own. A refused run writes nothing.
 
 ## Time Machine (`trader-timemachine`)
 
