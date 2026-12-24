@@ -1,6 +1,6 @@
 # Spec: crypto day-trader re-platforming
 
-Status: agreed 2026-12-23. Source intent: [intent.md](intent.md). Vocabulary: [GLOSSARY.md](../GLOSSARY.md). Decisions with lasting trade-offs: [ADR 0001](../docs/adr/0001-shared-code-is-copied-per-skill.md), [ADR 0002](../docs/adr/0002-spot-long-only-no-perps.md), [ADR 0003](../docs/adr/0003-binance-opoco-via-official-mcp.md), [ADR 0004](../docs/adr/0004-decimal-numbers-and-decimal-strings.md), [ADR 0005](../docs/adr/0005-moments-are-utc-milliseconds.md), [ADR 0006](../docs/adr/0006-a-bar-is-closed-by-time-and-never-invented.md), [ADR 0007](../docs/adr/0007-net-risk-is-computed-and-sized-in-one-block.md).
+Status: agreed 2026-12-23. Source intent: [intent.md](intent.md). Vocabulary: [GLOSSARY.md](../GLOSSARY.md). Decisions with lasting trade-offs: [ADR 0001](../docs/adr/0001-shared-code-is-copied-per-skill.md), [ADR 0002](../docs/adr/0002-spot-long-only-no-perps.md), [ADR 0003](../docs/adr/0003-binance-opoco-via-official-mcp.md), [ADR 0004](../docs/adr/0004-decimal-numbers-and-decimal-strings.md), [ADR 0005](../docs/adr/0005-moments-are-utc-milliseconds.md), [ADR 0006](../docs/adr/0006-a-bar-is-closed-by-time-and-never-invented.md), [ADR 0007](../docs/adr/0007-net-risk-is-computed-and-sized-in-one-block.md), [ADR 0008](../docs/adr/0008-market-data-comes-through-one-source-passed-down-from-main.md).
 
 Capitalised terms (Trading Day, Pair, Net Risk, Order List, and so on) are used exactly as `GLOSSARY.md` defines them.
 
@@ -23,7 +23,7 @@ A crypto trader runs the full 11-skill workflow on Binance USDT Spot Pairs (BTCU
 3. README, `.claude-plugin/plugin.json` and `.claude-plugin/marketplace.json` point at `developedbyjerry/day_trade_4_crypto`. Descriptions say 24/7 1x Spot crypto. The README keeps the "## Fine print" section.
 4. Python 3.8+, standard library only, no pip installs.
 5. Shared code (UTC and New York clock, Pair precision, Binance market-data fetch, DNS-failure message) is copied into each script that needs it, between clearly marked begin/end markers. It is never imported from a shared module (ADR 0001). The marker, naming, identity-test and error rules are under **Shared Blocks** below.
-6. Equity fixtures are replaced with recorded crypto fixtures, so every test stays offline. Analyst and Pelosi fixtures are re-recorded for the Proxy Equities.
+6. Equity Fixtures are replaced with recorded crypto Fixtures, so every test stays offline. Analyst and Pelosi Fixtures are re-recorded for the Proxy Equities.
 
 ## Shared Blocks
 
@@ -31,7 +31,7 @@ Decided in issue #21. Vocabulary: **Shared Block** and **BlockError** in `GLOSSA
 
 - **Markers**: `# --- shared: <name> ---` and `# --- end shared: <name> ---`, at column 0, around top-level code only. Blocks never nest, and a file carries each block at most once.
 - **Names**: kebab-case, named for what the block is, not for which skill uses it. Planned set: `clock`, `market-data`, `closed-bars`, `precision`, `dns`, `fingerprint`, `net-risk`, `fill-rules`, `errors`, plus the existing `proxy-equities`. An interface ticket may rename its block when it settles the interface.
-- **Self-contained**: a block puts the standard-library imports it needs at its own top. It may use another block (`market-data` uses `dns` and `errors`), and every script that carries it then carries that block too.
+- **Self-contained**: a block puts the standard-library imports it needs at its own top. It may use another block (`market-data` uses `dns`, `precision` and `errors`), and every script that carries it then carries that block too.
 - **Error rule**: a block never prints, never calls `sys.exit`, and never reads arguments or config. It takes parameters, returns values and raises only `BlockError`, defined in the `errors` block (`class BlockError(Exception)`). Every script that carries a block that can raise also carries `errors`. Each script's `main()` catches `(<its own error>, BlockError)` and prints the message as one plain line, with a non-zero exit (the blocked-lookup line under Market data is one). Nothing in a block names a script's own error class, so the copies stay byte-identical.
 - **Identity test** (`tests/test_repo.py`): `SHARED_BLOCKS` lists every block and the exact scripts that carry it, and the blocks found must match it exactly, so a script cannot drop its markers unnoticed. Every copy of a block must match the others byte for byte, read in text mode so line endings do not count. An unclosed or orphaned marker, a nested block, a block twice in one file, or any line that looks like a marker but is not exactly the format (indented, trailing spaces, a name that is not kebab-case) fails the test. Which scripts must also carry `errors` or a block another block uses is kept by hand in `SHARED_BLOCKS`, not checked. A block carried by only one script is allowed, because each build issue creates a block in the first skill slice that uses it. Each build issue that adds or copies a block adds its entry to `SHARED_BLOCKS`.
 
@@ -56,23 +56,57 @@ Decided in issue #21. Vocabulary: **Shared Block** and **BlockError** in `GLOSSA
 
 - Source: `https://data-api.binance.vision` (keyless, market data only): `klines`, `ticker/24hr`, `ticker/price` and `ticker/bookTicker`, `exchangeInfo`.
 - Bars: 5-minute klines, up to 1000 per request, paged by `startTime`/`endTime`. A bar is used only once its close time has passed, so the kline still forming is never treated as closed. The rule is a comparison with the run's moment, not "drop the newest row": see **Closed bars** below.
-- Precision is read live from `exchangeInfo`: `PRICE_FILTER.tickSize`, `LOT_SIZE.stepSize` and `minQty`, and `NOTIONAL.minNotional`. Nothing is hard-coded. Prices round to the tick, quantities round down to the step (direction and form under **Numbers**). Live values on 2026-12-23, for fixtures only: BTCUSDT tick 0.01, step 0.00001; ETHUSDT 0.01 / 0.0001; SOLUSDT 0.01 / 0.001; XRPUSDT 0.0001 / 0.1; ADAUSDT 0.0001 / 0.1; min notional 5 USDT on all five.
-- Requests stay inside `exchangeInfo.rateLimits` (klines weight 2, exchangeInfo weight 20).
+- Precision is read live from `exchangeInfo`: `PRICE_FILTER.tickSize`, `LOT_SIZE.stepSize` and `minQty`, and `NOTIONAL.minNotional`. Nothing is hard-coded. Prices round to the tick, quantities round down to the step (direction and form under **Numbers**). Live values on 2026-12-23, for Fixtures only: BTCUSDT tick 0.01, step 0.00001; ETHUSDT 0.01 / 0.0001; SOLUSDT 0.01 / 0.001; XRPUSDT 0.0001 / 0.1; ADAUSDT 0.0001 / 0.1; min notional 5 USDT on all five.
+- Requests stay inside `exchangeInfo.rateLimits` (request weights under **Interface** below).
 - Every number read from Binance is parsed as described under **Numbers** below, never through a float.
 - **Blocked lookups**: when a host cannot be resolved, every tool prints one plain line and exits non-zero, for example `can't resolve data-api.binance.vision: your DNS is blocking it, see the README (Network)`. No traceback.
-- README "Network" section: set Windows DNS to 1.1.1.1 / 1.0.0.1 (recommended, keeps the IP stable), with a VPN as the alternative (pick a country Binance serves).
+- README "Network" section: set Windows DNS to 1.1.1.1 / 1.0.0.1 (recommended, keeps the IP stable), with a VPN as the alternative (pick a country Binance serves). The tools never work around a block themselves (no DNS-over-HTTPS, no fallback host): see Non-goals.
+
+### Interface
+
+Decided in issue #29 (ADR 0008). Vocabulary: **Fixture** and **Source** in `GLOSSARY.md`.
+
+- **Blocks**: `market-data` (Binance only) and `dns` (every tool that goes online, Binance or not). `market-data` uses `dns`, `precision` and `errors`, so every script that carries it carries those too. It does not use `closed-bars` or `clock`: it hands back raw kline rows, and the script passes them to `closed_bars` with the moment `main()` read (**Closed bars**). Carried by every script that reads Binance: `trader-scanner` (#6, #33), `trader-entry` (#7), `trader-exit` (#8), `trader-timemachine` (#9), `trader-budget` (#10), `trader-risk` (#11), `trader-broker` (#12) and `trader-alerts` (#13). `trader-news`, `trader-analyst` and `trader-pelosi` carry only `dns` (and `errors`) as their own slices adopt it.
+- **The seam**: a **Source**, an object with one method, `get(path, params)`, that returns one Binance answer, parsed with the **Numbers** JSON rule. `path` is one of the five endpoints under **Source** above (`"/api/v3/klines"` and so on) and `params` a `dict`; any other path raises `BlockError`. Two adapters sit behind it, both in the block:
+  - `HttpSource(urlopen=urllib.request.urlopen, sleep=time.sleep)` talks to `https://data-api.binance.vision`. The two parameters exist only so the block's own tests can drive it offline; scripts never pass them.
+  - `FixtureSource(folder)` answers from a **Fixture** folder (layout below) and never touches the network, even for a request it cannot answer.
+  Both count the request weight of every call they answer in `used_weight`, from the same table, so a test can hold a script to a weight.
+- **How scripts receive it**: `main()` builds the one source, `FixtureSource(a.offline)` when `--offline PATH` is given and `HttpSource()` otherwise, and passes it down as the first argument of every function that reads Binance, the way it passes the moment down (**Clock**). Nothing below `main()` builds a source or touches `urllib`, and no test swaps a module-level `urlopen`: a test calls the script's functions with a `FixtureSource`, or runs its command line with `--offline` and `--now`. A Fixture has no present, so every script that takes `--offline` refuses it without `--now` (`--offline needs --now`); an offline run never reads the system clock.
+- **Readers**, all taking the source first. Every price, quantity and volume goes through the `precision` parser, and each reader except `fetch_klines` checks the fields it reads, raising `BlockError` naming the Pair:
+  - `fetch_klines(source, pair, interval, start_ms, end_ms)`: the raw kline rows whose open time is in `[start_ms, end_ms)`, oldest first, paged by `startTime` and `endTime = end_ms - 1` (Binance's `endTime` is inclusive) at `limit=1000` until a page comes back short or reaches `end_ms`. `interval` is `"5m"` or `"1d"`. It is the one reader that does not check its rows: `closed_bars` checks, filters and de-duplicates them. Choosing the span is the script's.
+  - `fetch_pairs(source, pairs=None)`: `exchangeInfo` for the named Pairs (one request with `symbols`, or all Pairs when `None`) as `{pair: info}`, where `info` is `{"status", "opo_allowed", "base", "quote", "filters", "venue_filters"}`. `filters` is exactly the `dict` the `net-risk` block takes (`tick`, `step`, `min_qty`, `max_qty`, `min_notional`, with `max_qty` the smaller of `LOT_SIZE.maxQty` and a non-zero `MARKET_LOT_SIZE.maxQty`, **Money: Net Risk**). `venue_filters` is every raw filter keyed by `filterType`, for the risk check's own rules (`PERCENT_PRICE_BY_SIDE`, `MAX_NUM_ORDERS`, `MAX_NUM_ALGO_ORDERS`, `MAX_NUM_ORDER_LISTS`, #11). A Pair without `PRICE_FILTER`, `LOT_SIZE` or `NOTIONAL` raises `BlockError`.
+  - `fetch_24hr(source, pairs=None)`: `{pair: {"last", "change_pct", "quote_volume", "close_ms"}}` from `ticker/24hr` (scan list, `pct_move` alerts).
+  - `fetch_prices(source, pairs=None)`: `{pair: last}` from `ticker/price` (alerts, price freshness). `ticker/price` and `ticker/bookTicker` carry no time of their own: a live answer is current as of the run's moment, which is what the risk check's freshness rule compares (#11); offline, that moment is `--now`.
+  - `fetch_book(source, pair)`: `{"bid", "bid_qty", "ask", "ask_qty"}` from `ticker/bookTicker` (the paper entry fill at the ask, **Paper fill rules**).
+  A list of Pairs goes out as one request with Binance's `symbols` parameter, not one request per Pair.
+- **Request weights**, a table inside the block, from Binance's published weights (on 2026-12-24 `X-MBX-USED-WEIGHT-1M` confirmed `klines`, `exchangeInfo`, one Pair and all Pairs of each ticker, and a two-Pair list; the 21 to 100 tier is as published): `klines` 2; `exchangeInfo` 20; `ticker/24hr` 2 for one Pair or up to 20, 40 for 21 to 100, 80 for more or all; `ticker/price` and `ticker/bookTicker` 2 for one Pair, 4 for a list or all.
+- **Staying inside the limit** (`HttpSource`): it reads `X-MBX-USED-WEIGHT-1M` from every answer, and the per-minute `REQUEST_WEIGHT` limit from any `exchangeInfo` that passes through it (6000 until then, the published value on 2026-12-24). Before a request whose weight would take the used weight past the limit, it sleeps 60 seconds, once, which always clears Binance's one-minute window; it never reads the clock to aim for a minute boundary (**Clock**: nothing below `main()` reads the system clock). Every run on the Order Path fits well inside one minute's weight (60 days of 5-minute bars is 18 pages, weight 36), so this guards loops such as a watchlist, not normal runs.
+- **Failures** (`HttpSource`), each one `BlockError` with one plain line, never a traceback (**Shared Blocks**, Error rule):
+  - The host cannot be resolved: the `dns` block's line (**Blocked lookups** above).
+  - HTTP 429: when `Retry-After` is at most 60 seconds, waits that long and tries once more; when it is longer, or the retry is refused again, fails at once with `Binance asked us to slow down: try again in N s`. HTTP 418 (the IP is banned for ignoring 429s): never retried, `Binance has blocked this IP for N s`.
+  - HTTP 5xx, a timeout (20 s) or a dropped connection: one retry after 1 s, then `can't reach data-api.binance.vision: <reason>`.
+  - Any other 4xx: Binance's own error, `Binance refused <path>: <msg> (code <code>)`, such as `Invalid symbol.` (code -1121). No retry.
+  - An answer that is not JSON, or not the shape the reader expects: `Binance sent an answer <reader> can't read`.
+- **The `dns` block**: `is_dns_failure(exc)`, true for a `socket.gaierror` or a `urllib.error.URLError` whose reason is one, and `dns_message(host)`, the line under **Blocked lookups** for any host. Each tool that goes online checks its own network errors with it, so the line is the same everywhere.
+- **Fixture folder** (`FixtureSource`), keyed by what was asked, not by how it was paged, so a script can change its paging, or move its `--now` within the recorded span, and the same Fixture still answers:
+  - `klines-<PAIR>-<interval>.json`: `{"start_ms": ..., "end_ms": ..., "klines": [...]}`, Binance's rows exactly as sent, covering `[start_ms, end_ms)`, where `end_ms` is the moment of recording (so the row still forming then is kept, as Binance sent it, and `closed_bars` drops it). A request is answered as Binance would answer it: rows with open time from `startTime` to `endTime`, oldest first, at most `limit`. A request that reaches outside the recorded span, or has no `startTime` or `endTime`, raises `BlockError` naming the file and both spans, so a test never mistakes a short recording for a gap.
+  - `exchangeInfo.json`, `ticker-24hr.json`, `ticker-price.json`, `ticker-bookTicker.json`: Binance's all-Pairs answer, exactly as sent (for `exchangeInfo`, an answer for the Pairs recorded), filtered to the `symbol` or `symbols` asked for.
+  - Any file may be stored as `<name>.json.gz` instead, for long kline spans. A missing file, or a Pair the file lacks, raises `BlockError` (`no fixture for <what> in <folder>`); it is never answered as Binance's `Invalid symbol.`
+  - Tickers are a snapshot of the moment of recording; a test pins `--now` to match it.
+  - Recording is not in the block. The first build issue that records Binance Fixtures (#6) adds a recorder under `tests/` that loads one script's `market-data` block and writes this layout.
+- **Not in the block**: which bars are closed (`closed-bars`); which span or Pairs to fetch; the scan-list rules, price freshness and the risk check's venue rules, which read `fetch_pairs`' `venue_filters`; non-Binance hosts (news, SEC, House Clerk), which keep their own fetch code and share only `dns`; the order tool, which is the official Binance MCP (ADR 0003), not this block.
 
 ## Closed bars
 
 Decided in issue #24 (ADR 0006). Vocabulary: **Bar** in `GLOSSARY.md`.
 
-- **Block**: `closed-bars`, a pure Shared Block. It does no I/O: the script fetches the raw klines through the `market-data` block (interface in #29) and passes the rows to `closed-bars`, which hands back bars. `market-data` does not call it, so a script that fetches only tickers does not carry it. It uses `clock`, `precision` and `errors`, so every script that carries it carries those too. Carried by every Order Path script that reads bars: `trader-scanner` (#6), `trader-entry` (#7), `trader-exit` (#8), `trader-timemachine` (#9) and `trader-broker`'s paper catch-up (#12).
+- **Block**: `closed-bars`, a pure Shared Block. It does no I/O: the script fetches the raw klines through the `market-data` block's `fetch_klines` (**Market data**, Interface) and passes the rows to `closed-bars`, which hands back bars. `market-data` does not call it, so a script that fetches only tickers does not carry it. It uses `clock`, `precision` and `errors`, so every script that carries it carries those too. Carried by every Order Path script that reads bars: `trader-scanner` (#6), `trader-entry` (#7), `trader-exit` (#8), `trader-timemachine` (#9) and `trader-broker`'s paper catch-up (#12).
 - **Interface**: two functions and two constants.
   - `closed_bars(klines, interval, now_ms)`: Binance kline rows (lists, as read with the **Numbers** JSON rule, from one or several pages) to a list of bars, oldest first, one per open time. `interval` is `"5m"` or `"1d"`, Binance's own names; anything else raises `BlockError`. The caller names the interval it asked for, and the block checks every row against it.
   - `forming_bar(klines, interval, now_ms)`: the row whose span holds `now_ms` (`open_ms <= now_ms < open_ms + BAR_MS[interval]`), in the same shape and through the same checks, or `None`. It is for display only, such as the entry timer's "the 10:05 bar is still forming" line: no trigger, fill, indicator or replay reads it.
   - `BAR_MS = {"5m": 300_000, "1d": 86_400_000}`: a bar's length. A bar's close moment is `open_ms + BAR_MS[interval]`, which is what the scanner shows as "closed at" and what the entry timer waits for.
   - `SLOTS_PER_DAY = 288`: the 5-minute slots in a Trading Day.
-- **Closed rule**: a row is a bar only when `open_ms + BAR_MS[interval] <= now_ms`, which is Binance's close time (`open_ms + BAR_MS - 1`) having passed. This one rule drops the kline still forming and every kline after a pinned `--now`, so a fixture recorded later replays any earlier moment without look-ahead. The block keeps no other margin: a `--now` pinned to a whole minute such as `10:05Z` sees the 10:00 bar. In a live run, `main()` reads `now_ms()` once, before the first kline request, and hands that same moment to `closed_bars` and every other rule. A clock read after the fetch could pass a kline that was still forming when Binance sent it.
+- **Closed rule**: a row is a bar only when `open_ms + BAR_MS[interval] <= now_ms`, which is Binance's close time (`open_ms + BAR_MS - 1`) having passed. This one rule drops the kline still forming and every kline after a pinned `--now`, so a Fixture recorded later replays any earlier moment without look-ahead. The block keeps no other margin: a `--now` pinned to a whole minute such as `10:05Z` sees the 10:00 bar. In a live run, `main()` reads `now_ms()` once, before the first kline request, and hands that same moment to `closed_bars` and every other rule. A clock read after the fetch could pass a kline that was still forming when Binance sent it.
 - **Bar shape**: a plain `dict`, the same keys for both intervals:
 
   | key | type | value |
@@ -93,7 +127,7 @@ Decided in issue #24 (ADR 0006). Vocabulary: **Bar** in `GLOSSARY.md`.
 
   Because the moment is read before fetching, a row that was still forming when it was fetched never survives step 2, so a conflict in step 3 means bad data, not a bar that closed between two pages.
 - **Gaps**: the block never invents a bar. Binance leaves gaps when trading stopped (maintenance, a halted Pair), and a missing slot stays missing. What a gap means is each script's rule, set in its own issue: whether the scanner's Opening Range or the Time Machine's usable days need every slot (#6, #9), and how the fill rules step across one (#27). A script checks completeness by comparing slots, such as `len(day_bars) == SLOTS_PER_DAY`.
-- **Not in the block**: fetching, paging and request weights (#29); choosing which days or how many bars to request; grouping by day (`{b["day"]: ...}` in the script that needs it); indicators such as ATR, which are computed in `Decimal` from the bars by the script that uses them.
+- **Not in the block**: fetching, paging and request weights (`market-data`, **Market data**); choosing which days or how many bars to request; grouping by day (`{b["day"]: ...}` in the script that needs it); indicators such as ATR, which are computed in `Decimal` from the bars by the script that uses them.
 
 ## Numbers
 
@@ -173,7 +207,7 @@ Inputs, all `Decimal` (the `precision` parser's output, never a float):
 
 - **Prices** `entry`, `stop`, `take_profit`, already on the tick. A price off the tick raises `BlockError`: the block computes on the exact prices that go into the Order List, never on a value it rounded itself. Each price rounds toward the worse case for the trade: the entry limit **up** (`entry_limit`), the stop **down** and the take-profit **down** (`trader-exit`, #8, through `precision`). So rounding never makes a trade look safer or richer than the plan.
 - **Shape**: `0 < stop < entry < take_profit`, else `BlockError` (long only, a stop always present). `qty` must be on the step and not negative.
-- **`filters`**: a `dict` of the Pair's `exchangeInfo` values: `tick`, `step`, `min_qty`, `max_qty`, `min_notional`. `max_qty` is the smaller of `LOT_SIZE.maxQty` and a non-zero `MARKET_LOT_SIZE.maxQty`, because the stop fills as a market order. Reading `exchangeInfo` into this `dict` belongs to the fetch interface (#29).
+- **`filters`**: a `dict` of the Pair's `exchangeInfo` values: `tick`, `step`, `min_qty`, `max_qty`, `min_notional`. `max_qty` is the smaller of `LOT_SIZE.maxQty` and a non-zero `MARKET_LOT_SIZE.maxQty`, because the stop fills as a market order. The `market-data` block's `fetch_pairs` reads `exchangeInfo` into this `dict` (**Market data**, Interface).
 - **`costs`**: a `dict` of the four config percentages under their config names: `taker_fee_pct`, `maker_fee_pct`, `slippage_pct`, `entry_buffer_pct` (`0.10` means 0.10%). Each must be at least 0 and below 100, else `BlockError`. The block divides by 100, so no caller does.
 - **Caps** `max_loss_usdt` and `max_spend_usdt`: USDT amounts above zero, else `BlockError`.
 
@@ -316,13 +350,13 @@ House Clerk periodic transaction reports, filtered to crypto mentions and the Pr
 ## Tests (`tests/test_repo.py` and per-skill tests)
 
 - `test_root_matches_the_reel`: the exact root allowlist adds `AGENTS.md`, `docs`, `GLOSSARY.md` and `intent`. Still exact, so stray files and shared root modules fail. No `SKILL.md` outside the 11 folders.
-- The em-dash rule stays strict across the whole repo (fixtures excepted, as now).
+- The em-dash rule stays strict across the whole repo (Fixtures excepted, as now).
 - `ORDER_PATH` drops `trader-pelosi`.
 - The config check uses the `_usdt` keys and adds `max_hold_minutes`. It drops `flat_by` and `no_entries_after` as required keys, and keeps `require_stop` true and `allow_short`/`allow_margin`/`allow_options` false.
 - New: every shared block is identical across the scripts that carry it and matches the `SHARED_BLOCKS` list, and malformed markers fail (ADR 0001, **Shared Blocks** above).
 - New: the example MCP config does not pre-approve the order tool.
 - Reel-copy checks point at `developedbyjerry/day_trade_4_crypto`.
-- All tests run offline from recorded Binance fixtures.
+- All tests run offline from recorded Binance Fixtures.
 
 ## Open checks before live trading
 

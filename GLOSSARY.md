@@ -88,6 +88,14 @@ _Avoid_: shared module, helper, utils
 The one error a Shared Block raises, defined in the `errors` block. Each script turns it into its own one-line message and a non-zero exit.
 _Avoid_: shared exception, ValueError (for a block's failure)
 
+**Fixture**:
+A data source's answers (Binance, SEC EDGAR, the House Clerk) recorded once and replayed offline, so tests and `--offline` runs never go online. Binance Fixtures are kept by what was asked (endpoint, Pair, interval) rather than by the exact request, so they still answer when a script pages differently or moves its moment within the recorded span (ADR 0008).
+_Avoid_: mock, cassette, snapshot (for the whole recording)
+
+**Source**:
+The one object a script reads Binance through, built once in `main()` and passed down: live from Binance, or from a Fixture with `--offline`. Its only method is `get(path, params)` (ADR 0008).
+_Avoid_: client, transport, fetcher
+
 **Decimal String**:
 A price, quantity or USDT amount written as a JSON string in the plain decimal notation Binance's API uses (`"64250.01"`, `"0.00150"`), and read into a `Decimal`. USDT amounts are written at 8 decimal places. Once rounded, a price carries exactly its tick's decimal places and a quantity its step's, so each value has one spelling (ADR 0004).
 _Avoid_: price string, raw string (when the canonical form is meant)
