@@ -146,5 +146,5 @@ never calls data real time, and never promises that a setup works.
   passed that exact order today, the user typed an explicit yes for that one order in the chat, and the
   user clicked Allow once on Claude's own card because the order tool is set to "Needs approval"
   (Customize > Connectors > tool permissions). Never set an order tool to "Always allow".
-- No options, margin, short selling or leverage unless the config allows it and the user confirms.
+- 1x long Spot only: no options, margin, short selling or leverage, and no config setting turns them on.
 - Broker keys live in environment variables or the Claude Desktop config, never in the chat.

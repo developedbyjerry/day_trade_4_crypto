@@ -20,18 +20,18 @@ V1_ONLY = ["trader-copycat", "trader-screener", "trader-tax", "trader-rebalance"
 # When you add a script here, also add it under "errors" if its blocks raise, and under any block they use
 SHARED_BLOCKS = {
     "errors": ["trader-scanner/scan.py", "trader-entry/entry.py", "trader-exit/exit.py",
-               "trader-budget/size.py"],
+               "trader-budget/size.py", "trader-risk/check.py"],
     "precision": ["trader-scanner/scan.py", "trader-entry/entry.py", "trader-exit/exit.py",
-                  "trader-budget/size.py"],
+                  "trader-budget/size.py", "trader-risk/check.py"],
     "clock": ["trader-scanner/scan.py", "trader-entry/entry.py", "trader-exit/exit.py",
-              "trader-budget/size.py"],
+              "trader-budget/size.py", "trader-risk/check.py"],
     "closed-bars": ["trader-scanner/scan.py", "trader-entry/entry.py", "trader-exit/exit.py"],
     "dns": ["trader-scanner/scan.py", "trader-entry/entry.py", "trader-exit/exit.py",
-            "trader-budget/size.py"],
+            "trader-budget/size.py", "trader-risk/check.py"],
     "market-data": ["trader-scanner/scan.py", "trader-entry/entry.py", "trader-exit/exit.py",
-                    "trader-budget/size.py"],
-    "net-risk": ["trader-exit/exit.py", "trader-budget/size.py"],
-    "order-list": ["trader-budget/size.py"],
+                    "trader-budget/size.py", "trader-risk/check.py"],
+    "net-risk": ["trader-exit/exit.py", "trader-budget/size.py", "trader-risk/check.py"],
+    "order-list": ["trader-budget/size.py", "trader-risk/check.py"],
     "proxy-equities": ["trader-analyst/facts.py", "trader-pelosi/ptr.py"],
 }
 

@@ -102,8 +102,7 @@ Say the reason to the user in one line. Never raise a limit to get around it.
 
 Show the quantity, the limit that decided it, the cost, the Net Risk and the
 Max Hold. Say plainly that a stop is a plan, not a guarantee. Then hand over to
-`/trader-risk`. Until its own crypto version lands it BLOCKs this file with a
-format reason: if it does, say so and stop there.
+`/trader-risk`, which checks this exact Order List against the day's limits.
 
 ## The Order List
 
@@ -182,5 +181,5 @@ or short positions.
   passed that exact order today, the user typed an explicit yes for that one order in the chat, and the
   user clicked Allow once on Claude's own card because the order tool is set to "Needs approval"
   (Customize > Connectors > tool permissions). Never set an order tool to "Always allow".
-- No options, margin, short selling or leverage unless the config allows it and the user confirms.
+- 1x long Spot only: no options, margin, short selling or leverage, and no config setting turns them on.
 - Broker keys live in environment variables or the Claude Desktop config, never in the chat.

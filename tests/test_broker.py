@@ -9,7 +9,6 @@ from contextlib import redirect_stdout, redirect_stderr
 from _load import load, ROOT, FIX, EQUITIES_CFG
 
 ticket = load("trader-broker", "ticket")
-check = load("trader-risk", "check")
 
 CFG_PATH = EQUITIES_CFG
 ORDERS_PATH = os.path.join(FIX, "trader-risk", "orders-tsla.json")
@@ -122,10 +121,15 @@ class Flow(unittest.TestCase):
         return list(extra) + ["--orders", self.orders, "--config", self.cfg, "--risk", self.risk,
                               "--state", self.state, "--now", kw.get("now", NOW)]
 
-    def run_risk(self, now=NOW):
-        with redirect_stdout(io.StringIO()):
-            return check.main(["--orders", self.orders, "--config", self.cfg, "--portfolio", self.pf,
-                               "--prices", self.none, "--state", self.state, "--now", now, "--out", self.risk])
+    def run_risk(self, now=NOW, kind="entry", blocked=None):
+        """An equities verdict by hand: trader-risk checks crypto Order Lists, which this broker reads from #12 on."""
+        with open(self.orders) as fh:
+            order = json.load(fh)["orders"][0]
+        os.makedirs(os.path.dirname(self.risk), exist_ok=True)
+        with open(self.risk, "w") as fh:
+            json.dump({"date": now[:10], "results": [
+                {"fingerprint": ticket.fingerprint(order), "kind": kind, "verdict": "BLOCK" if blocked else "PASS",
+                 "reasons": [blocked] if blocked else [], "warnings": []}]}, fh)
 
     def state_doc(self):
         with open(self.state) as fh:
@@ -141,7 +145,7 @@ class Flow(unittest.TestCase):
         self.assertIn("not ready", err)
 
     def test_the_full_two_yes_flow(self):
-        self.assertEqual(self.run_risk(), 0)
+        self.run_risk()
         code, text, _ = run(self.args("show", "--index", "1"))
         self.assertEqual(code, 0)
         self.assertIn("ORDER 1 of 1, PAPER account, Alpaca", text)
@@ -188,11 +192,6 @@ class Flow(unittest.TestCase):
         self.assertIn("1 placed today", text)
         self.assertIn("max loss $46.88", text)
 
-        # trader-risk now counts it: a second TSLA buy today is a duplicate, and $46.88 is used
-        res = check.check([tsla()], {"budget": 5000}, state=st, now=check.parse_now("2026-10-19 10:30"))
-        self.assertIn("already placed today", " ".join(res["results"][0]["reasons"]))
-        self.assertEqual((res["today"]["entries_placed"], res["today"]["loss_at_risk"]), (1, 46.88))
-
     def test_flatten_by_the_close(self):
         self.run_risk()
         run(self.args("approve", "--index", "1", "--reply", "yes"))
@@ -209,9 +208,7 @@ class Flow(unittest.TestCase):
             doc = json.load(fh)
         self.assertEqual(ticket.tool_input(doc["orders"][0]),
                          {"symbol": "TSLA", "side": "sell", "qty": "8", "type": "market", "time_in_force": "day"})
-        self.assertEqual(self.run_risk(now=late), 0)       # after the 15:30 entry cutoff: an exit still passes
-        with open(self.risk) as fh:
-            self.assertEqual(json.load(fh)["results"][0]["kind"], "exit")
+        self.run_risk(now=late, kind="exit")
         code, text, _ = run(self.args("show", now=late))
         self.assertEqual(code, 0)
         self.assertIn("READY", text)
@@ -222,7 +219,6 @@ class Flow(unittest.TestCase):
         with open(self.pf) as fh:
             pf = json.load(fh)
         self.assertEqual((pf["cash"], pf["positions"]), (5015.2, []))
-        self.assertEqual(check.day_trades(self.state_doc(), TODAY), (1, ["2026-10-19 TSLA"]))
         code, _, err = run(["flatten", "--symbol", "TSLA", "--orders", self.orders, "--portfolio", self.pf,
                             "--now", late])
         self.assertEqual(code, 1)
@@ -252,7 +248,7 @@ class Flow(unittest.TestCase):
         self.assertIn("not today", text)
 
     def test_blocked_orders_are_never_ready(self):
-        self.assertEqual(self.run_risk(now="2026-10-19 09:40"), 1)
+        self.run_risk(now="2026-10-19 09:40", blocked="window: no new entries before 09:45")
         code, text, _ = run(self.args("show", "--index", "1", now="2026-10-19 09:40"))
         self.assertIn("BLOCKED by trader-risk: window: no new entries before 09:45", text)
         code, _, _ = run(self.args("approve", "--index", "1", "--reply", "yes", now="2026-10-19 09:40"))

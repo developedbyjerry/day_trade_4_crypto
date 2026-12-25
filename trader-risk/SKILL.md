@@ -1,164 +1,157 @@
 ---
 name: trader-risk
 description: >-
-  Risk Manager. Checks every trade against your limits and stops anything
-  over them, before it can reach the broker. For a day trade: a stop is
-  required, the loss at the stop must fit your max loss per trade (measured
-  from the higher of the plan's entry and a fresh price), reward:risk must
-  meet your minimum, the day's total risk must fit your daily loss limit, no
-  more than your trades per day, and no new entries outside your entry
-  window or when the market is closed. It also keeps the basics: blocked
-  tickers, order size, position cap, cash buffer, margin, short sales,
-  options and crypto, malformed or bad bracket orders, duplicates and a daily
-  order limit. Getting out is never blocked by a day limit. Prints PASS or
-  BLOCK with the reason and records the verdicts so trader-broker only shows
-  an order that passed. Use when the user says "check my order", "is this
-  safe", "risk check", "does this break my rules", "can I take this trade",
-  "how much have I risked today", or before /trader-broker, always.
+  Risk Manager. Checks every proposed Order List against your limits and
+  stops anything over them, before it can reach the broker: Net Risk per
+  trade, the day's Committed Risk, trades per day, reward-to-risk after fees
+  and slippage, quiet hours, cash, buffer, position and order size, Binance's
+  minimums, tick and step, whether Binance takes an entry with attached exits
+  on the Pair, and a fresh price. A stop is always required and only long Spot
+  is allowed. Closing a position early (a Flatten) is never stopped by an
+  entry limit. Prints PASS or BLOCK, names every rule that failed, and records
+  the verdicts so trader-broker only shows an order that passed. Use when the
+  user says "check my order", "is this safe", "risk check", "does this break
+  my rules", "can I take this trade", "how much have I risked today", or
+  before /trader-broker, always.
 argument-hint: "[path to orders.json]"
 ---
 
 # trader-risk
 
-The Risk Manager is the gate between a proposal and the broker. Every order
-written by trader-budget or trader-broker's flatten passes through it. A
-BLOCK is final for that order: it does not go to the user for a yes, and it
-does not go to the broker. Most people who day trade lose money. These limits
-keep each loss and each day's losses small. They do not make a trade win.
+The Risk Manager is the gate between a Proposal and the broker. Every Order
+List from `/trader-budget`, and every Flatten, passes through it. A BLOCK is
+final for that Proposal: it does not go to the user for a yes, and it does not
+go to the broker. Most people who day trade lose money. These limits keep each
+loss and each day's losses small. They do not make a trade win.
 
 `${CLAUDE_SKILL_DIR}` below is this skill's folder (where this SKILL.md lives).
 
 ```bash
-python3 "${CLAUDE_SKILL_DIR}/check.py"                           # trader/ files; writes trader/state/risk.json
+python3 "${CLAUDE_SKILL_DIR}/check.py"               # the trader/ files; writes trader/state/risk.json
 python3 "${CLAUDE_SKILL_DIR}/check.py" --json
-python3 "${CLAUDE_SKILL_DIR}/check.py" --no-write                # look without recording
-python3 "${CLAUDE_SKILL_DIR}/check.py" --now "2026-10-19 10:15"  # pin the clock (New York time)
+python3 "${CLAUDE_SKILL_DIR}/check.py" --no-write    # look without recording
 ```
+
+The Pair's rules and last price come from Binance's keyless market-data host.
+`--offline DIR --now "2026-12-22 15:42Z"` reads recorded answers instead. A live
+run with `--now` only looks back: it records nothing.
 
 ## What it reads and writes
 
 | file | what |
 | --- | --- |
-| `trader/orders.json` | the proposed orders (trader-budget, or trader-broker's flatten) |
+| `trader/orders.json` | the Proposals. Its `why` and `plan` are notes: no figure is read from them |
 | `trader/config.json` | the limits (trader-budget ships `config.example.json`) |
-| `trader/portfolio.json` | cash and holdings; if missing, a fresh account funded with the budget |
-| `trader/prices.json` | a fresh price raises the entry it measures risk from; also values holdings |
-| `trader/state/broker.json` | what was placed today: duplicates, trades per day, daily loss, day trades |
-| `trader/state/risk.json` | the verdicts it writes, with a fingerprint of each exact order |
+| `trader/portfolio.json` | `cash`, and `symbol`, `qty`, `cost` and `order_list_id` of each open position; without it, the budget is the cash |
+| `trader/state/broker.json` | what was placed today, with each entry's Net Risk, and what closed |
+| `trader/state/risk.json` | the verdicts it writes, each bound to its Order List's Fingerprint, with its Net Risk |
 
-## Entries and exits
+## The rules for an entry
 
-An **entry** opens or adds to a position: a buy, or a sell that would go
-short. An **exit** only reduces what you already hold. Getting out must
-always be possible, so an exit is checked for format, asset and short sales
-only. Every other rule (day limits, entry window, loss, reward:risk, blocked
-list, size, duplicates) turns into a warning for an exit, never a BLOCK.
+Every rule that fails is named, not only the first one.
 
-## The checks
-
-Orders are checked in file order, as if each passed order had filled, so a
-batch that is fine order by order but breaks a limit together is caught.
-
-| check | blocks when |
+| rule | blocks when |
 | --- | --- |
-| format | no symbol, side not buy or sell, both or neither of qty and notional, a notional order that is not market + day (Alpaca's rule), a limit order with no limit price; a bracket that is not whole shares, not `day` or `gtc`, or misses its stop-loss or take-profit |
-| asset | an option symbol while `allow_options` is false; crypto or anything that is not a US stock or ETF ticker |
-| short | a sell of more than you hold (`allow_short` false) |
-| blocked | (entries) the ticker is on the `blocked` list |
-| size | (entries) under `min_order_usdt` or over `max_order_usdt` |
-| position | (entries) the stock would be over `max_position_pct` of the account |
-| cash | (entries) the buy would leave less than the cash buffer, or need margin |
-| stop | (entries) no stop while `require_stop` is true (a bracket `stop_loss_stop_price`, or the order's plan stop); a stop on the wrong side of the entry |
-| loss | (entries) qty x (entry minus stop) over `max_loss_per_trade_usdt` |
-| reward:risk | (entries) (target minus entry) / (entry minus stop) under `min_reward_risk` |
-| daily loss | (entries) the max losses at the stops of today's entries, plus this one, over `max_daily_loss_usdt` |
-| trades | (entries) `max_trades_per_day` entries already placed today |
-| window | (entries) before `no_entries_before` or after `no_entries_after`, or the market is closed |
-| pdt | (entries, only with `pdt_guard` true) 3 day trades already in the last 5 business days |
-| duplicate | (entries) the same symbol and side twice in one batch, or already placed today |
-| daily limit | (entries) `max_orders_per_day` orders already placed today |
+| `unchecked` | its limits or its Pair cannot be read. Said this way only next to a Flatten: alone, the whole check stops with one line |
+| `form` | a field is missing, added or altered. So an entry with no stop, a sell entry or another order type never passes |
+| `duplicate` | the same Proposal is in the file twice |
+| `grid` | a price or quantity is not in exact form for the Pair's tick or step (`0.0822` for `0.08220`) |
+| `blocked` | the Pair is on your `blocked` list |
+| `trading`, `opoco` | the Pair is halted, or Binance does not take an entry with attached exits on it |
+| `quiet hours` | before `no_entries_before`, or at or after `no_entries_after` (UTC, off by default) |
+| `trades`, `orders` | `max_trades_per_day` entries (3), or `max_orders_per_day` orders (10), are already placed today |
+| `price` | there is no price from within 15 minutes of the moment checked |
+| `exits` | the last price is not between the stop and the take-profit, or the take-profit is outside Binance's price band |
+| `open orders` | the Pair would go over Binance's limits on open orders (5 open stops on BTCUSDT) |
+| `net risk` | Net Risk is over `max_loss_per_trade_usdt` |
+| `committed risk` | today's Committed Risk plus this Net Risk is over `max_daily_loss_usdt`, or an entry placed today has no Net Risk in the log |
+| `reward-to-risk` | under `min_reward_risk`, after fees and slippage |
+| `minimums` | too small or too large for Binance, with 10% to spare on the exits |
+| `order size` | under `min_order_usdt`, or over `max_order_usdt` |
+| `position` | over `max_position_pct` of the budget, with what is already held of the Pair |
+| `cash`, `buffer` | it costs more than there is, or uses part of the `cash_buffer_pct` kept back |
 
 How the numbers work:
 
-- **The entry it measures from**: the limit price for a limit order. For a
-  market order, the HIGHER of the plan's entry and a fresh price from
-  `trader/prices.json` (under 15 minutes old). A plan written at 10:15 cannot
-  understate the risk at 10:55 after the price ran up. An older price is not
-  used, and it says so.
-- **Daily loss** counts the full max loss of every entry placed today, win or
-  lose, as trader-broker logged it. Three full-size trades use up a $150 day.
-- **The window** is New York time, worked out in the tool (daylight saving
-  included), never from the computer's clock zone. Weekends and NYSE holidays
-  are closed. On a 1:00 p.m. early close the window ends 3 hours earlier too.
-  Set both `no_entries_*` to null to switch the window off.
-- **pdt_guard** (off by default) counts a day trade as a symbol bought and
-  sold on the same day in the log, plus any entry placed today (it is meant
-  to be flat by the close). FINRA removed the $25,000 pattern-day-trader
-  minimum (Regulatory Notice 26-10, effective June 4, 2026; firms may phase
-  in until October 20, 2027), so some brokers still apply the old rule: turn
-  `pdt_guard` on if yours does.
+- **Net Risk** is what the trade loses if the stop is hit: the price move, both
+  fees and slippage. It is worked out here from the Order List's own prices and
+  quantity, and this figure is the trade's from then on.
+- **Committed Risk** is the Net Risk of every entry placed on this Trading Day
+  (00:00 to 24:00 UTC), win or lose, filled or not. A trade entered before
+  midnight UTC and closed after it counts only on the day it was entered.
+- **Realized results** are shown by the day a trade closed. They never block.
+- **Several Proposals** are checked in order, each as if the ones that passed
+  before it had been placed.
 
-Warnings do not block, but say them to the user: a LIVE account, a number
-sent as a number instead of a string, a stop that lives only in the plan and
-not at the broker, a price too old to use, an early close today.
+## A Flatten
+
+A Flatten closes an open position early, so it only reduces risk. None of the
+limits above stop it: not the trade count, not the daily loss, not quiet hours,
+not even an entry in the same file that cannot be checked. It must be in exact form
+(`form`, `grid`, `duplicate`), sell no more than is held (`holding`), and cancel
+the order list recorded for that position (`order list`). It still needs the
+user's yes.
+
+## What no setting changes
+
+A stop is always required, and only long Spot paid for in full is allowed.
+`require_stop`, `allow_short`, `allow_margin` and `allow_options` in the config
+are ignored, and it says so when one of them asks for something else.
 
 ## Steps
 
-1. If the price may have moved since the plan, refresh it first
-   (trader-alerts: `alerts.py quote TSLA --write`).
-2. Run `check.py`. Exit code 0 means every order passed, 1 means at least one
-   was blocked.
-3. Tell the user the result in plain words, order by order: the max loss at
-   the stop, reward:risk, and how much of today's limits it uses. For a
-   BLOCK, give the reason and the fix (fewer shares, a closer stop from
-   trader-exit, wait for the window, or skip the trade). Never change a
-   limit yourself.
-4. If the order changes in any way, run the check again. trader-broker matches
-   each order to its verdict by fingerprint, so an edited order is not ready
-   until it passes again, and a verdict from yesterday does not count today.
+1. Run `check.py`. Exit code 0 means every Proposal passed. 1 means at least one
+   was blocked, or the check could not run (one plain line says why).
+2. Tell the user the result in plain words: the Net Risk, reward-to-risk, and how
+   much of today's limits it uses. For a BLOCK, give each reason and the fix: a
+   smaller size, a new plan from `/trader-exit`, or skip the trade. Never change
+   a limit yourself.
+3. If the Order List changes in any way, run the check again. `/trader-broker`
+   matches it by Fingerprint, and a verdict from yesterday (UTC) does not count.
 
-## Example: the reel
+If it prints `can't resolve data-api.binance.vision: your DNS is blocking it,
+see the README (Network)`, tell the user to follow the README's Network
+section. Do not work around the block.
 
-The TSLA bracket from trader-budget at 10:15 AM on Monday 2026-10-19, on a
-fresh $5,000 paper account with the example config:
+## Example
 
-```
-PASS  #1 buy TSLA 8 shares, entry
-          entry 364.18 (the plan's entry), stop 358.32, target 370.04: risk 5.86 a share
-          max loss $46.88 (limit $50), reward:risk 1.00 (min 1)
-          today before this: 0 of 3 trades, $0 of $150 daily loss
-
-1 passed, 0 blocked at 2026-10-19 10:15 New York. Cash after the passed orders: $2,086.56 (paper account).
-```
-
-One more share and it is blocked:
+The Order List `/trader-budget` made for BTCUSDT on Tuesday December 22 2026,
+with the example config and a last price of 45593.24:
 
 ```
-BLOCK #1 buy TSLA 9 shares, entry
-          entry 364.18 (the plan's entry), stop 358.32, target 370.04: risk 5.86 a share
-          max loss $52.74 (limit $50), reward:risk 1.00 (min 1)
-          today before this: 0 of 3 trades, $0 of $150 daily loss
-        - loss: 9 shares x 5.86 risk a share = $52.74 at the stop, over your $50 max loss per trade
+PASS  #1 entry BTCUSDT, Fingerprint dddcf880ab9f291e
+        buy 0.08220 at 45617.63 or lower, stop 45379.10, take-profit 46417.81, Max Hold 480 minutes
+        Net Risk 29.28 USDT, cost 3749.77 USDT, reward-to-risk 1.9736
+Trading Day 2026-12-22 before this run: 0 trades, 0 orders, Committed Risk 0.00 USDT.
+Closed today: 0, realized 0.00 USDT (reported only, it never blocks).
+1 passed, 0 blocked at 2026-12-22T15:42:00Z, paper.
+A PASS is not a yes: /trader-broker asks you for each one.
 ```
 
-The same 8 shares checked at 10:55 with the real 10:52 quote (366.48) in
-`trader/prices.json` are blocked twice: 8 x 8.16 = $65.28 at the stop, and
-reward:risk 0.44. At 9:40 they are blocked by the window (no new entries
-before 9:45). The 3:55 PM sell that closes the position passes, even though
-it is after the 3:30 entry cutoff: it is an exit.
+With a max loss of 20 USDT instead:
+
+```
+BLOCK #1 entry BTCUSDT, Fingerprint dddcf880ab9f291e
+        buy 0.08220 at 45617.63 or lower, stop 45379.10, take-profit 46417.81, Max Hold 480 minutes
+        Net Risk 29.28 USDT, cost 3749.77 USDT, reward-to-risk 1.9736
+      - net risk: 29.28 USDT if the stop is hit, over your max_loss_per_trade_usdt 20.00
+Trading Day 2026-12-22 before this run: 0 trades, 0 orders, Committed Risk 0.00 USDT.
+Closed today: 0, realized 0.00 USDT (reported only, it never blocks).
+0 passed, 1 blocked at 2026-12-22T15:42:00Z, paper.
+A BLOCK does not go to the broker.
+```
 
 ## Rules
 
-- A PASS only means the order is allowed to be shown to the user. It is not a yes.
-- Every number comes from the config, the order, the portfolio, the prices or the broker log.
-- Free Yahoo prices are unofficial and can lag; the broker's price is the one that fills, and a
-  stop can fill worse than its price in a fast market.
+- A PASS only means the Order List may be shown to the user. It is not a yes.
+- Every number comes from the config, the Order List, the portfolio, the broker's log or Binance.
+- Quote the net figures. A stop is a plan, not a guarantee: a gap or a fast market can fill past it.
 
 ## What it never does
 
-It never places an order, never edits an order to make it pass, never
-loosens a limit, never blocks a sell that only gets the user out, and never
-treats a PASS as the user's yes.
+It never places an order, never edits one to make it pass, never loosens a
+limit, never stops a Flatten that only closes what is held, and never treats a
+PASS as the user's yes.
 
 ## Safety
 
@@ -168,5 +161,5 @@ treats a PASS as the user's yes.
   passed that exact order today, the user typed an explicit yes for that one order in the chat, and the
   user clicked Allow once on Claude's own card because the order tool is set to "Needs approval"
   (Customize > Connectors > tool permissions). Never set an order tool to "Always allow".
-- No options, margin, short selling or leverage unless the config allows it and the user confirms.
+- 1x long Spot only: no options, margin, short selling or leverage, and no config setting turns them on.
 - Broker keys live in environment variables or the Claude Desktop config, never in the chat.

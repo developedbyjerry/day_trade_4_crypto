@@ -175,11 +175,11 @@ The tests run offline, on fixtures cut from real data: TSLA's 5-minute bars
 for the 60 days to October 19 2026, Yahoo's TSLA headlines that morning,
 Binance's bars for the core five Pairs, the House Clerk's 2026 index, real PTR text and
 real XBRL facts. They reproduce the numbers in the example above, except
-steps 1, 3, 4 and 6: those are from the equities version (`equities-v2`), and
-the scanner, the entry timer, the exit planner and the budget now read Binance.
-The Time Machine and the alerts cannot read the exit planner's new file, and the
-risk check blocks the budget's new Order List, until their own crypto versions
-land.
+steps 1, 3, 4, 6 and 7: those are from the equities version (`equities-v2`), and
+the scanner, the entry timer, the exit planner, the budget and the risk check now
+read Binance. The Time Machine and the alerts cannot read the exit planner's new
+file, and the broker cannot show the budget's new Order List, until their own
+crypto versions land.
 
 ## Fine print
 
@@ -193,7 +193,7 @@ an order, and only after `/trader-risk` passes that exact order and you type
 yes for it in the chat. Set your brokerage tool to "Needs approval" in Claude
 (Customize, Connectors, tool permissions), never "Always allow", so Claude's
 own "Allow once / Deny" card is a second check. No options, margin, short
-selling or leverage unless you turn them on.
+selling or leverage: this pack trades 1x long Spot only, and no setting changes that.
 
 **Paper first.** `"paper": true` is the default in `config.example.json`, and
 Alpaca's MCP server defaults to its paper account. Keys live in environment
