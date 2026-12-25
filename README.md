@@ -87,7 +87,7 @@ Whether getting around a provider's block is allowed where you live is your call
 | command | job | what it does |
 | --- | --- | --- |
 | `/trader-scanner` | Chart Scanner | Scans Binance USDT Pairs for setups: Opening Range breakouts at the New York open, flags, oversold bounces. |
-| `/trader-news` | News Monitor | Tracks breaking news on every stock you watch and flags what moves it. |
+| `/trader-news` | News Monitor | Prints headlines for the Coins you watch, in UTC, tagged by why they matter, plus the 8-K filings of the Proxy Equities (US stocks and ETFs that follow crypto). |
 | `/trader-entry` | Entry Timer | Watches a Binance USDT Pair's setup bar by bar and tells you the moment to get in. |
 | `/trader-exit` | Exit Planner | Sets your stop, your take-profit and your Max Hold before you enter, net of fees and slippage, so you know how you get out. |
 | `/trader-timemachine` | Time Machine | Replays a planned trade before you risk a dollar: 10,000 runs from the Pair's own bars, plus the same rule on past days, net of fees and slippage. |
@@ -153,7 +153,7 @@ polite about it.
 python3 trader-scanner/scan.py list                                    # the core five and the most traded USDT Pairs
 python3 trader-scanner/scan.py daily                                   # daily setups on that list
 python3 trader-scanner/scan.py orb                                     # Opening Range breakouts so far
-python3 trader-news/news.py --tickers TSLA --hours 12                  # headlines, 8-Ks, today's move
+python3 trader-news/news.py --pairs BTCUSDT --hours 12                 # Coin headlines, Proxy Equity 8-Ks
 python3 trader-entry/entry.py check BTCUSDT                            # waiting / triggered / expired
 python3 trader-entry/entry.py watch BTCUSDT                            # bar by bar until it triggers
 python3 trader-exit/exit.py plan --write                               # stop, take-profit, Max Hold -> trader/plan.json
@@ -172,13 +172,13 @@ python3 trader-pelosi/ptr.py index --member pelosi                     # her PTR
 python3 -m unittest discover -s tests -v
 ```
 
-The tests run offline, on fixtures cut from real data: Yahoo's TSLA headlines
-the morning of October 19 2026, Binance's bars for the core five Pairs (and 64
+The tests run offline, on fixtures cut from real data: crypto headlines
+recorded on December 25 2026, Binance's bars for the core five Pairs (and 64
 days of them for BTCUSDT), the House Clerk's 2026 index, real PTR text and
-real XBRL facts. They reproduce the numbers in the example above, except
-steps 1 and 3 to 8: those are from the equities version (`equities-v2`), and
-the scanner, the entry timer, the exit planner, the Time Machine, the budget, the
-risk check, the broker and the alerts now read Binance.
+real XBRL facts. The example above is from the equities version
+(`equities-v2`), which its numbers come from: the scanner, the entry timer, the exit
+planner, the Time Machine, the budget, the risk check, the broker and the alerts now
+read Binance, and the news monitor reads crypto headlines.
 
 ## Fine print
 
@@ -207,8 +207,8 @@ reality check, never as a promise.
 stop order can fill well past its price. The max loss shown is the loss at
 the stop price.
 
-**The data is free and unofficial.** Yahoo Finance's chart endpoint is not an
-official API: it can lag, change or rate-limit you. The scanner, the entry
+**The data is free and unofficial.** The headline feeds are free and
+unofficial: any of them can lag, change or rate-limit you. The scanner, the entry
 timer, the exit planner and the Time Machine read Binance's 5-minute bars, not every tick. Check anything that
 matters against your broker before you act on it.
 

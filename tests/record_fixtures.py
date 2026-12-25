@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Record Binance Fixtures for the offline tests. The only file under tests/ that goes online.
+"""Record Binance Fixtures for the offline tests. Goes online, like record_news_fixtures.py.
 
     python3 tests/record_fixtures.py tests/fixtures/binance/2026-12 --pairs BTCUSDT,ETHUSDT \\
         --klines 5m "2026-12-20 00:00Z" "2026-12-23 00:00Z" --klines 1d "2026-09-01 00:00Z" "2026-12-23 00:00Z"

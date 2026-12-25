@@ -59,14 +59,14 @@ Decided in issue #21. Vocabulary: **Shared Block** and **BlockError** in `GLOSSA
 - Precision is read live from `exchangeInfo`: `PRICE_FILTER.tickSize`, `LOT_SIZE.stepSize` and `minQty`, and `NOTIONAL.minNotional`. Nothing is hard-coded. Prices round to the tick, quantities round down to the step (direction and form under **Numbers**). Live values on 2026-12-23, for Fixtures only: BTCUSDT tick 0.01, step 0.00001; ETHUSDT 0.01 / 0.0001; SOLUSDT 0.01 / 0.001; XRPUSDT 0.0001 / 0.1; ADAUSDT 0.0001 / 0.1; min notional 5 USDT on all five.
 - Requests stay inside `exchangeInfo.rateLimits` (request weights under **Interface** below).
 - Every number read from Binance is parsed as described under **Numbers** below, never through a float.
-- **Blocked lookups**: when a host cannot be resolved, every tool prints one plain line and exits non-zero, for example `can't resolve data-api.binance.vision: your DNS is blocking it, see the README (Network)`. No traceback.
+- **Blocked lookups**: when a host cannot be resolved, every tool prints one plain line and exits non-zero, for example `can't resolve data-api.binance.vision: your DNS is blocking it, see the README (Network)`. No traceback. The one exception is `trader-news`, which reads several hosts: one line per blocked host, and a non-zero exit only when no headline feed can be read (**News**).
 - README "Network" section: set Windows DNS to 1.1.1.1 / 1.0.0.1 (recommended, keeps the IP stable), with a VPN as the alternative (pick a country Binance serves). The tools never work around a block themselves (no DNS-over-HTTPS, no fallback host): see Non-goals.
 
 ### Interface
 
 Decided in issue #29 (ADR 0008). Vocabulary: **Fixture** and **Source** in `GLOSSARY.md`.
 
-- **Blocks**: `market-data` (Binance only) and `dns` (every tool that goes online, Binance or not). `market-data` uses `dns`, `precision` and `errors`, so every script that carries it carries those too. It does not use `closed-bars` or `clock`: it hands back raw kline rows, and the script passes them to `closed_bars` with the moment `main()` read (**Closed bars**). Carried by every script that reads Binance: `trader-scanner` (#6, #33), `trader-entry` (#7), `trader-exit` (#8), `trader-timemachine` (#9), `trader-budget` (#10), `trader-risk` (#11), `trader-broker` (#12) and `trader-alerts` (#13). `trader-news`, `trader-analyst` and `trader-pelosi` carry only `dns` (and `errors`) as their own slices adopt it.
+- **Blocks**: `market-data` (Binance only) and `dns` (every tool that goes online, Binance or not). `market-data` uses `dns`, `precision` and `errors`, so every script that carries it carries those too. It does not use `closed-bars` or `clock`: it hands back raw kline rows, and the script passes them to `closed_bars` with the moment `main()` read (**Closed bars**). Carried by every script that reads Binance: `trader-scanner` (#6, #33), `trader-entry` (#7), `trader-exit` (#8), `trader-timemachine` (#9), `trader-budget` (#10), `trader-risk` (#11), `trader-broker` (#12) and `trader-alerts` (#13). `trader-news` (#14) carries `dns` but not `market-data`; `trader-analyst` and `trader-pelosi` carry only `dns` (and `errors`) as their own slices adopt it.
 - **The seam**: a **Source**, an object with one method, `get(path, params)`, that returns one Binance answer, parsed with the **Numbers** JSON rule. `path` is one of the five endpoints under **Source** above (`"/api/v3/klines"` and so on) and `params` a `dict`; any other path raises `BlockError`. Two adapters sit behind it, both in the block:
   - `HttpSource(urlopen=urllib.request.urlopen, sleep=time.sleep)` talks to `https://data-api.binance.vision`. The two parameters exist only so the block's own tests can drive it offline; scripts never pass them.
   - `FixtureSource(folder)` answers from a **Fixture** folder (layout below) and never touches the network, even for a request it cannot answer.
@@ -172,7 +172,7 @@ Renamed (the pack is USDT-only, so the name says the unit): `max_order_usdt`, `m
 | `broker` | "binance" | |
 | `paper` | true | local simulated fills |
 | `allow_short` / `allow_margin` / `allow_options` | false | ignored: hard-coded false |
-| `sec_user_agent` | placeholder | analyst and Pelosi only |
+| `sec_user_agent` | placeholder | news and analyst only |
 
 Removed: `fractional` (always fractional, to the step), `flat_by`, `pdt_guard`.
 
@@ -579,6 +579,15 @@ Settled in issue #13:
 ## News (`trader-news`)
 
 Headlines for the Coins on the watch list, in UTC. Earnings-calendar logic gives way to Proxy Equity filings where relevant. Exact feeds are chosen at build time from free, keyless sources reachable from the README's Network setup.
+
+Chosen in issue #14, all answering on 2026-12-25: the RSS feeds of Cointelegraph, Decrypt and The Block (one request each), Yahoo Finance's headline feed per Coin (`<COIN>-USD`), and SEC EDGAR's company Atom feed for 8-Ks. CoinDesk (HTTP 429) and CryptoSlate (403) refused the tool.
+
+- **A headline counts for a Coin only when its title or description names it**, by symbol or by name. Being in Yahoo's feed for that Coin is not enough: the ZEC feed carries XRP stories, and `TON-USD` is not about the Coin at all.
+- **Proxy Equity filings where relevant**: COIN and HOOD for every Coin; MSTR, MARA, RIOT, IBIT and FBTC when BTC is watched; ETHA when ETH is. EDGAR's Atom feed gives the acceptance time with its offset. The submissions JSON the analyst reads is not used for times: its `acceptanceDateTime` was four hours off for the same Apple filing.
+- **One source down never hides the rest**: a feed that fails is a note under the headlines, a blocked lookup included. When no headline feed can be read, the lines are printed as errors and the exit is non-zero (2).
+- **Blocks**: `errors`, `clock`, `dns` and `proxy-equities`. No price is read: `/trader-alerts quote` has the 24-hour move.
+- **A story shows once**: copies of one headline are matched by id, link, or title on the same Trading Day, and the state remembers every copy. Filings are matched by id and link only, because their titles repeat.
+- **State**: `trader/state/news.json` holds the stories already seen, by moment in milliseconds, for 30 days.
 
 ## Analyst (`trader-analyst`): context only
 
