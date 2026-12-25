@@ -157,4 +157,4 @@ make a plan pass, and never calls a stop a guarantee.
   user clicked Allow once on Claude's own card because the order tool is set to "Needs approval"
   (Customize > Connectors > tool permissions). Never set an order tool to "Always allow".
 - 1x long Spot only: no options, margin, short selling or leverage, and no config setting turns them on.
-- Broker keys live in environment variables or the Claude Desktop config, never in the chat.
+- There are no broker keys: paper trading needs none, and none ever go in the chat.

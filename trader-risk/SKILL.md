@@ -100,7 +100,9 @@ are ignored, and it says so when one of them asks for something else.
 
 ## Steps
 
-1. Run `check.py`. Exit code 0 means every Proposal passed. 1 means at least one
+1. If `trader/portfolio.json` exists, first run `/trader-broker`'s
+   `ticket.py catch-up`, so a stop that filled while the user was away is counted.
+   Then run `check.py`. Exit code 0 means every Proposal passed. 1 means at least one
    was blocked, or the check could not run (one plain line says why).
 2. Tell the user the result in plain words: the Net Risk, reward-to-risk, and how
    much of today's limits it uses. For a BLOCK, give each reason and the fix: a
@@ -162,4 +164,4 @@ PASS as the user's yes.
   user clicked Allow once on Claude's own card because the order tool is set to "Needs approval"
   (Customize > Connectors > tool permissions). Never set an order tool to "Always allow".
 - 1x long Spot only: no options, margin, short selling or leverage, and no config setting turns them on.
-- Broker keys live in environment variables or the Claude Desktop config, never in the chat.
+- There are no broker keys: paper trading needs none, and none ever go in the chat.

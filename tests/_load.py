@@ -5,8 +5,6 @@ import os
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 FIX = os.path.join(ROOT, "tests", "fixtures")
-# the equities-era config (limits already renamed to *_usdt), used until each skill's crypto slice lands
-EQUITIES_CFG = os.path.join(FIX, "trader-budget", "config-equities.json")
 
 
 def load(folder, name):

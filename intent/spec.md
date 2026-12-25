@@ -452,6 +452,19 @@ Settled in issue #11:
 - **Max Hold**: when it runs out, `trader-alerts` rings. Closing is a Flatten (`flatten_order`: cancel the exit legs, then sell, under one Fingerprint and one "yes", **Order List**), which needs a risk check, a "yes" and the MCP prompt. If nobody answers, the exchange stop and take-profit keep protecting the trade.
 - Third-party Binance MCP servers and `binance-cli` are not used (ADR 0003).
 
+Settled in issue #12:
+
+- **Paper's order tool**: `ticket.py mcp` is a local MCP server (standard input and output) with one tool, `place_order_list`, so Lock 3 is a real MCP approval prompt in paper too. Its arguments are what the Fingerprint covers (`kind`, `order`, and `max_hold_minutes` or `cancel_order_list_id`), so the prompt shows the exact order. No command places anything: the tool does, after it has checked today's PASS and an open "yes" again. The example MCP config registers only this server.
+- **Commands**: `show`, `approve`, `decline`, `result` (`denied` or `failed`), `flatten`, `catch-up`, `log`. Each opens the `trader/` folder (`--folder`) and catches paper up first. `--now` needs `--offline`, and the reverse: a paper fill is never backdated. A PASS from recorded answers counts only in a run on recorded answers, and the reverse.
+- **Catch-up for other skills**: they are not given the `fill-rules` block. Their SKILL.md says to run `ticket.py catch-up` before the portfolio or the log is read.
+- **Log statuses** (`trader/state/broker.json`): `approved` (`reply`, `proposal`, `net_risk`), `declined`, `denied`, `failed`, `placed` (`order_list_id`, `net_risk`), `filled` or `expired` right after a placed entry, and `closed` (`outcome`, `exit_ms`, `exit_price`, `proceeds`, `exit_fee`, `exit_slippage`, `pnl`). Each has `at_ms`; all but `closed` have the Fingerprint.
+- **Positions** (`trader/portfolio.json`): besides the keys the risk check reads, a position holds `max_hold_minutes` and `fill`, the Fill Rules' position in unrounded Decimal Strings. `qty` is the net quantity at 8 places. Coin below one step after a close moves to `dust`, by Pair. The first paper trade starts `cash` from `budget`.
+- **Flatten**: sells all that can be sold of the position it names, never a part, since its exit legs are cancelled. A position whose exit legs are gone (`order_list_id` `null`, recorded by `result --status failed --exits-gone`) is not walked: nothing is left to fill.
+- **Refused after the "yes"**: an entry whose ask is already at the stop or under it (Binance would reject the stop leg, #31), or that costs more than the paper cash, is recorded as `failed`, which uses the "yes" up.
+- **One run at a time**: a run locks `trader/state/broker.lock` until it ends, so two never work from the same log. The log and the portfolio are first written together to `trader/state/broker.pending.json`; an interrupted save is finished by the next run.
+- **A "yes"** may hold only plain words, the order's own Pair, Coin and side, and figures on its ticket. Any other word is refused, since it could name another Coin or a condition.
+- **Live**: `"paper": false` refuses `approve`, `flatten` and the order tool with one line, and `show` says so.
+
 ## Fill Rules (paper fills and the Time Machine)
 
 Decided in issue #27 (ADR 0010). Vocabulary: **Fill Rules** in `GLOSSARY.md`.

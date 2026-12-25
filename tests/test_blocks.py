@@ -19,6 +19,7 @@ from _load import load
 scan = load("trader-scanner", "scan")
 exitp = load("trader-exit", "exit")
 budget = load("trader-budget", "size")
+ticket = load("trader-broker", "ticket")
 BlockError = scan.BlockError
 D = Decimal
 
@@ -159,6 +160,115 @@ class NetRisk(unittest.TestCase):
                 self.size(*caps)
         with self.assertRaises(exitp.BlockError):
             exitp.entry_limit(D(0), self.FILTERS, self.COSTS)
+
+
+class FillRules(unittest.TestCase):
+    """Worked by hand on NetRisk's trade: 1 Coin at 100, stop 98, take-profit 105. The taker fee leaves 0.999 to sell,
+    which brings in 0.999 x 98 x 0.998 x 0.999 = 97.608489804 USDT at the stop."""
+    FILTERS, COSTS = NetRisk.FILTERS, NetRisk.COSTS
+    T = 1766410800000                                    # 2025-12-22 13:40Z, on the 5-minute grid
+
+    def enter(self, fill_ms=T, qty="1", limit="100", stop="98", take_profit="105", **book):
+        book = {name: D(value) for name, value in book.items()} or None
+        return ticket.enter(D(limit), D(qty), D(stop), D(take_profit), fill_ms, self.FILTERS, self.COSTS, book)
+
+    def bar(self, slot, o="100", h="101", l="99", c="100"):
+        return {"open_ms": self.T + slot * 300000, "o": D(o), "h": D(h), "l": D(l), "c": D(c)}
+
+    def walk(self, *bars, fill_ms=T):
+        return ticket.walk(self.enter(fill_ms), bars)
+
+    def test_the_entry_fills_at_the_ask(self):
+        position = self.enter(bid="99", bid_qty="1", ask="99.5", ask_qty="1")
+        self.assertEqual({name: position[name] for name in ("fill_ms", "entry_price", "qty", "exit_qty", "cost",
+                                                            "entry_fee", "stop", "take_profit", "costs")},
+                         {"fill_ms": self.T, "entry_price": D("99.5"), "qty": D(1), "exit_qty": D("0.999"),
+                          "cost": D("99.5"), "entry_fee": D("0.0995"), "stop": D(98), "take_profit": D(105),
+                          "costs": self.COSTS})
+
+    def test_a_best_ask_too_thin_for_the_order_fills_at_the_limit(self):
+        self.assertEqual(self.enter(bid="99", bid_qty="1", ask="99.5", ask_qty="0.999")["entry_price"], D(100))
+        self.assertEqual(self.enter()["entry_price"], D(100))                                # and so does no book
+
+    def test_all_or_nothing_does_not_fill_above_the_limit_or_with_nobody_selling(self):
+        self.assertIsNotNone(self.enter(bid="99", bid_qty="1", ask="100", ask_qty="5"))
+        self.assertIsNone(self.enter(bid="99", bid_qty="1", ask="100.01", ask_qty="5"))
+        self.assertIsNone(self.enter(bid="0", bid_qty="0", ask="0", ask_qty="0"))
+
+    def test_the_stop_fills_when_the_low_reaches_it(self):
+        result = self.walk(self.bar(0, l="98.01"), self.bar(1, l="98"), self.bar(2))
+        self.assertEqual((result["outcome"], result["exit_ms"], result["bars_read"]), ("stop", self.T + 300000, 2))
+        self.assertEqual((result["exit_price"], result["proceeds"], result["exit_slippage"], result["pnl"]),
+                         (D("97.804"), D("97.608489804"), D("0.195804"), D("-2.391510196")))
+
+    def test_the_take_profit_fills_only_past_its_price(self):
+        self.assertEqual(self.walk(self.bar(0, h="105"))["outcome"], "open")
+        result = self.walk(self.bar(0, h="105"), self.bar(1, o="107", h="108", l="106", c="107"))
+        self.assertEqual((result["outcome"], result["exit_ms"], result["exit_price"], result["exit_slippage"]),
+                         ("take_profit", self.T + 300000, D(105), D(0)))
+        self.assertEqual((result["exit_fee"], result["pnl"]), (D("0.0524475"), D("4.8425525")))   # maker 0.05%
+
+    def test_a_bar_that_touches_both_fills_the_stop(self):
+        self.assertEqual(self.walk(self.bar(0, h="106", l="98"))["outcome"], "stop")
+
+    def test_a_stop_gapped_through_fills_at_the_open(self):
+        result = self.walk(self.bar(0), self.bar(4, o="95", h="106", l="94", c="96"))          # three bars missing
+        self.assertEqual((result["outcome"], result["exit_price"]), ("stop", D("94.81")))      # 95 x 0.998
+
+    def test_only_the_stop_can_fill_in_the_entrys_own_bar(self):
+        middle = self.T + 120000
+        self.assertEqual(self.walk(self.bar(0, h="106"), fill_ms=middle)["outcome"], "open")
+        self.assertEqual(self.walk(self.bar(0, h="106"), self.bar(1, h="106"), fill_ms=middle)["exit_ms"], self.T + 300000)
+        result = self.walk(self.bar(0, o="97", l="96"), fill_ms=middle)                        # its open came before the fill
+        self.assertEqual((result["outcome"], result["exit_price"]), ("stop", D("97.804")))
+
+    def test_bars_closed_by_the_fill_are_not_read(self):
+        result = self.walk(self.bar(-1, l="90"), self.bar(0, c="100.5"))
+        self.assertEqual((result["outcome"], result["bars_read"], result["last_ms"], result["last_close"]),
+                         ("open", 1, self.T, D("100.5")))
+        for name in ("exit_ms", "exit_price", "proceeds", "exit_fee", "exit_slippage", "pnl"):
+            self.assertIsNone(result[name], name)
+        self.assertEqual((self.walk()["bars_read"], self.walk()["last_ms"]), (0, None))
+
+    def test_no_bar_is_drawn_after_the_exit(self):
+        bars = iter([self.bar(0, l="98"), self.bar(1), self.bar(2)])
+        ticket.walk(self.enter(), bars)
+        self.assertEqual(next(bars)["open_ms"], self.T + 300000)
+
+    def test_bars_out_of_order_or_off_the_grid_are_refused(self):
+        off = dict(self.bar(0), open_ms=self.T + 1)
+        for bars in ((self.bar(1), self.bar(0)), (self.bar(0), self.bar(0)), (off,)):
+            with self.assertRaises(ticket.BlockError):
+                self.walk(*bars)
+
+    def test_a_market_exit_pays_slippage_and_the_taker_fee(self):
+        result = ticket.market_exit(self.enter(), D(101), self.T + 7)
+        # 0.999 x 101 = 100.899, less 0.2% = 100.697202, less 0.1% = 100.596504798
+        self.assertEqual((result["outcome"], result["exit_ms"], result["exit_price"], result["proceeds"], result["pnl"]),
+                         ("market", self.T + 7, D("100.798"), D("100.596504798"), D("0.596504798")))
+        with self.assertRaises(ticket.BlockError):
+            ticket.market_exit(self.enter(), D(0), self.T)
+
+    def test_an_entry_out_of_shape_is_refused(self):
+        for bad in ({"limit": "100.001"}, {"stop": "100"}, {"take_profit": "100"}, {"stop": "0"}, {"qty": "0"},
+                    {"qty": "1.0001"}):
+            with self.assertRaises(ticket.BlockError, msg=bad):
+                self.enter(**bad)
+        with self.assertRaisesRegex(ticket.BlockError, "taker_fee_pct"):
+            ticket.enter(D(100), D(1), D(98), D(105), self.T, self.FILTERS, dict(self.COSTS, taker_fee_pct=D(100)))
+
+    def test_it_realizes_exactly_net_risk_and_net_reward(self):
+        filters = dict(self.FILTERS, step=D("0.00001"))
+        costs = {"taker_fee_pct": D("0.10"), "maker_fee_pct": D("0.10"), "slippage_pct": D("0.05"),
+                 "entry_buffer_pct": D("0.05")}
+        for entry, stop, take_profit, qty in (("45617.63", "45379.10", "46417.81", "0.08220"),
+                                              ("3001.00", "2985.00", "3040.00", "0.10007")):
+            prices = [D(entry), D(stop), D(take_profit)]
+            trade = exitp.assess(*prices, D(qty), filters, costs)
+            position = ticket.enter(prices[0], D(qty), prices[1], prices[2], self.T, filters, costs)
+            stopped = ticket.walk(position, [self.bar(0, entry, entry, stop, entry)])
+            taken = ticket.walk(position, [self.bar(0, entry, "99999", entry, entry)])
+            self.assertEqual((stopped["pnl"], taken["pnl"]), (-trade["net_risk"], trade["net_reward"]))
 
 
 class OrderList(unittest.TestCase):

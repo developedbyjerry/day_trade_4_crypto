@@ -93,7 +93,7 @@ Whether getting around a provider's block is allowed where you live is your call
 | `/trader-timemachine` | Time Machine | Replays every possible outcome of a trade before you risk a dollar: 10,000 simulated sessions plus every past time the setup fired. |
 | `/trader-risk` | Risk Manager | Checks every trade against your limits and stops anything over them. |
 | `/trader-budget` | Budget Manager | Sizes each trade to your budget and your max loss, net of fees and slippage, and writes it as one Order List. |
-| `/trader-broker` | Order Executor | Sends approved orders to your broker, paper trading by default, never without your yes. |
+| `/trader-broker` | Order Executor | Takes one approved order through three Locks and fills it on paper, never without your yes. Live trading is off for now. |
 | `/trader-alerts` | Price Alerts | Rings when a price, a stop or the opening bell hits. |
 | `/trader-analyst` | Earnings Analyst | Reads earnings reports and sums up what changed. |
 | `/trader-pelosi` | Pelosi Tracker | Reads Congress's stock-trade disclosures the minute they are filed. |
@@ -139,9 +139,8 @@ An example, the trade in the reel: Tesla, Monday October 19 2026, real data.
    loss limit, trades per day, reward to risk, the entry window, position
    size and cash. PASS or BLOCK, with the reason.
 8. **`/trader-broker`** shows you the ticket in plain words. You type yes for
-   that exact order. Claude calls your brokerage connector (Alpaca's MCP
-   server, paper account by default), and Claude's own "Allow once / Deny"
-   card asks you one more time.
+   that exact order. Claude calls the order tool, and Claude's own approval
+   prompt asks you one more time. Then it fills on paper.
 9. **`/trader-alerts`** rings on the stop, the target and at 3:55 PM to
    flatten whatever is still open.
 
@@ -161,6 +160,7 @@ python3 trader-timemachine/timemachine.py run --write                  # 10,000 
 python3 trader-budget/size.py --write                                  # -> trader/orders.json
 python3 trader-risk/check.py                                           # PASS / BLOCK per order
 python3 trader-broker/ticket.py show                                   # the tickets, READY or not
+python3 trader-broker/ticket.py catch-up                               # paper stops and take-profits that filled since
 python3 trader-alerts/alerts.py add --from-plan                        # stop, target, flat by close
 python3 trader-alerts/alerts.py check                                  # rings what hit, once
 python3 trader-analyst/facts.py TSLA                                   # quarters, growth, EPS
@@ -175,11 +175,10 @@ The tests run offline, on fixtures cut from real data: TSLA's 5-minute bars
 for the 60 days to October 19 2026, Yahoo's TSLA headlines that morning,
 Binance's bars for the core five Pairs, the House Clerk's 2026 index, real PTR text and
 real XBRL facts. They reproduce the numbers in the example above, except
-steps 1, 3, 4, 6 and 7: those are from the equities version (`equities-v2`), and
-the scanner, the entry timer, the exit planner, the budget and the risk check now
-read Binance. The Time Machine and the alerts cannot read the exit planner's new
-file, and the broker cannot show the budget's new Order List, until their own
-crypto versions land.
+steps 1, 3, 4, 6, 7 and 8: those are from the equities version (`equities-v2`), and
+the scanner, the entry timer, the exit planner, the budget, the risk check and the
+broker now read Binance. The Time Machine and the alerts cannot read the exit
+planner's new file until their own crypto versions land.
 
 ## Fine print
 
@@ -190,14 +189,14 @@ yourself, and talk to a licensed professional if you need advice.
 
 **No trade goes through until you say yes.** Only `/trader-broker` can lead to
 an order, and only after `/trader-risk` passes that exact order and you type
-yes for it in the chat. Set your brokerage tool to "Needs approval" in Claude
-(Customize, Connectors, tool permissions), never "Always allow", so Claude's
-own "Allow once / Deny" card is a second check. No options, margin, short
+yes for it in the chat. Keep the order tool on ask ("Needs approval"), never
+"Always allow", so Claude's own approval prompt is one more check. No options, margin, short
 selling or leverage: this pack trades 1x long Spot only, and no setting changes that.
 
-**Paper first.** `"paper": true` is the default in `config.example.json`, and
-Alpaca's MCP server defaults to its paper account. Keys live in environment
-variables, never in the chat.
+**Paper only, for now.** `"paper": true` is the default in `config.example.json`:
+fills are simulated on your computer from Binance's public prices, with no account
+and no keys. With `"paper": false` the broker refuses every order until Binance's
+official MCP server is confirmed to take an entry with its stop attached.
 
 **The Time Machine is a simulation, not a prediction.** It is built from the
 stock's own last 60 days of 5-minute bars. The future can do things those 60

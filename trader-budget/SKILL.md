@@ -71,6 +71,9 @@ If `trader/config.json` does not exist, copy `config.example.json` into
 
 ## Step 2: size the trade
 
+If `trader/portfolio.json` exists, first run `/trader-broker`'s `ticket.py catch-up`,
+so cash from a trade that closed while the user was away is counted.
+
 ```bash
 python3 "${CLAUDE_SKILL_DIR}/size.py" --write
 ```
@@ -182,4 +185,4 @@ or short positions.
   user clicked Allow once on Claude's own card because the order tool is set to "Needs approval"
   (Customize > Connectors > tool permissions). Never set an order tool to "Always allow".
 - 1x long Spot only: no options, margin, short selling or leverage, and no config setting turns them on.
-- Broker keys live in environment variables or the Claude Desktop config, never in the chat.
+- There are no broker keys: paper trading needs none, and none ever go in the chat.
