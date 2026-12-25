@@ -1,68 +1,73 @@
 ---
 name: trader-budget
 description: >-
-  Budget Manager. Sizes every position to your budget and your max loss per
-  trade. Reads the trade plan from trader-exit (entry, stop, target), finds
-  the whole shares that fit inside four limits (max loss per trade, position
-  cap, max order, cash after your buffer), says which limit decided it, and
-  writes ONE bracket order (entry, stop-loss, take-profit) to
-  trader/orders.json in the exact shape of Alpaca's place_stock_order. A stop
-  too far away for your max loss is a plain refusal, not a smaller order.
-  Nothing is placed. Use when the user says "how many shares", "size this
-  trade", "how much should I buy", "I have $5,000", "I only want to risk $50
-  a trade", "set my rules", "keep 10% in cash", or after /trader-exit writes
-  a plan.
-argument-hint: "[budget in dollars]"
+  Budget Manager. Sizes one trade to your budget and your max loss. Reads the
+  exit plan from trader-exit (entry, stop, take-profit, Max Hold), finds the
+  largest quantity whose Net Risk, after fees and slippage, stays inside your
+  max loss and whose cost stays inside your position, order and cash limits,
+  and says which limit decided it. Writes one Order List to
+  trader/orders.json: an all-or-nothing buy limit, then a take-profit and a
+  stop that Binance holds once the buy fills. A trade too small for Binance
+  is refused, never rounded up. Nothing is placed. Use when the user says
+  "how much should I buy", "size this trade", "what size", "I have 5,000
+  USDT", "I only want to risk 50 a trade", "set my rules", "keep 10% in
+  cash", or after /trader-exit writes a plan.
+argument-hint: "[--budget USDT] [--write]"
 ---
 
 # trader-budget
 
-The Budget Manager turns a plan ("buy TSLA at 364.18, stop 358.32") into an
-exact order ("buy 8 shares"), inside rules the user sets once. The stop
-decides the size: the further away the stop, the fewer shares. It writes a
-proposal only. trader-risk checks it and trader-broker asks the user yes or
-no. Day trading loses most people money. Sizing to a max loss keeps each
-loss small; it does not make a trade win.
+The Budget Manager turns a plan (buy BTCUSDT at 45617.63, stop 45379.10) into
+an exact Order List (buy 0.08220 BTC, with both exits attached), inside rules
+the user sets once. It writes a proposal only: `/trader-risk` checks it and
+`/trader-broker` asks the user yes or no. Day trading loses most people money.
+Sizing to a max loss keeps each loss small; it does not make a trade win.
 
 `${CLAUDE_SKILL_DIR}` below is this skill's folder (where this SKILL.md lives).
 
 ```bash
-python3 "${CLAUDE_SKILL_DIR}/size.py"                        # trader/plan.json + trader/config.json
-python3 "${CLAUDE_SKILL_DIR}/size.py" --write                # write trader/orders.json
-python3 "${CLAUDE_SKILL_DIR}/size.py" --limit --write        # a limit order at the plan's entry
-python3 "${CLAUDE_SKILL_DIR}/size.py" --limit 364.00 --json  # a limit order at 364.00
-python3 "${CLAUDE_SKILL_DIR}/size.py" --weights AAPL=40,KO=60 --config split.json   # weights mode, below
+python3 "${CLAUDE_SKILL_DIR}/size.py"                  # trader/plan.json + trader/config.json
+python3 "${CLAUDE_SKILL_DIR}/size.py" --write          # also write trader/orders.json
+python3 "${CLAUDE_SKILL_DIR}/size.py" --budget 2000    # another budget for this one run
 ```
 
-`--now "2026-10-19 10:15"` pins the clock (New York time). A plan for
-another day is refused: make a new one with trader-exit.
+Other flags: `--plan FILE`, `--config FILE`, `--portfolio FILE`, `--json`,
+`--now` (a past moment that says its zone: `Z`, an offset like `-05:00`, or
+` NY`), and `--offline DIR` (recorded Binance answers, needs `--now`).
+Exit code 0 with an Order List, 1 when it was refused (the reason is one plain
+line). A refused run writes nothing, so an older `trader/orders.json` stays.
 
 ## What it reads and writes
 
 | file | what |
 | --- | --- |
 | `trader/config.json` | the rules (start from `config.example.json` in this folder) |
-| `trader/plan.json` | the trade: entry, stop, target, setup, flat-by time (trader-exit writes it) |
-| `trader/prices.json` | optional: a fresh price above the plan's entry means a bigger risk (trader-alerts writes it) |
-| `trader/portfolio.json` | optional: its cash caps the size (trader-broker keeps it) |
-| `trader/orders.json` | the one proposed bracket order it writes with `--write` |
+| `trader/plan.json` | the trade from trader-exit: the trigger, the entry, the stop, the take-profit, Max Hold |
+| `trader/portfolio.json` | optional: `cash`, and the `symbol` and `cost` of each open position |
+| Binance market data | the Pair's tick, step and smallest order. Free, no key |
+| `trader/orders.json` | with `--write`: the one proposed Order List |
 
 ## Step 1: set the rules once
 
 If `trader/config.json` does not exist, copy `config.example.json` into
 `trader/config.json` and ask the user for each value in plain words:
 
-- **budget**: how much money this is for. Only money they can afford to lose.
-- **cash_buffer_pct**: how much always stays in cash (default 10).
-- **max_loss_per_trade_usdt**: the most one trade may lose if the stop fills at the stop (default 50).
-- **max_position_pct**, **max_order_usdt**, **min_order_usdt**: the biggest position (75% of the
-  budget), the biggest order ($4,000) and the smallest order ($5).
-- The day limits trader-risk enforces: **max_daily_loss_usdt** (150), **max_trades_per_day** (3),
-  **min_reward_risk** (1.0), **require_stop** (true), and optional quiet hours
-  **no_entries_before** / **no_entries_after** (off by default; the crypto market never closes).
-  Until this skill's crypto version lands, a **flat_by** time ("15:55" New York) still applies.
-- **blocked**: tickers they never want to trade.
-- Keep **paper** true until they have watched it work on a paper account.
+- **budget**: how much USDT this is for. Only money they can afford to lose.
+- **cash_buffer_pct**: how much of it always stays in cash (default 10).
+- **max_loss_per_trade_usdt**: the most one trade may lose if its stop is hit,
+  after fees and slippage (default 50). A gap through the stop can lose more.
+- **max_position_pct**, **max_order_usdt**, **min_order_usdt**: the biggest
+  position in one Pair (75% of the budget), the biggest order (4000 USDT) and
+  the smallest (5 USDT).
+- **taker_fee_pct**, **maker_fee_pct**: 0.10 each. Confirm them on their Binance
+  fee page, with paying fees in BNB turned off.
+- **min_reward_risk** (1.0), after fees and slippage. Both this skill and
+  trader-risk refuse a trade under it.
+- The day limits trader-risk enforces: **max_daily_loss_usdt** (150),
+  **max_trades_per_day** (3), and optional quiet hours **no_entries_before** /
+  **no_entries_after** in UTC (off by default; the crypto market never closes).
+- **blocked**: Pairs they never want to trade.
+- Keep **paper** true until they have watched it work on paper.
 
 ## Step 2: size the trade
 
@@ -70,90 +75,104 @@ If `trader/config.json` does not exist, copy `config.example.json` into
 python3 "${CLAUDE_SKILL_DIR}/size.py" --write
 ```
 
-Whole shares only: Alpaca takes no fractions in a bracket order. The size is
-the smallest of four limits:
+The quantity is the largest one, on the Pair's step, inside every limit:
 
-| limit | shares |
+| limit | what it caps |
 | --- | --- |
-| max loss | `max_loss_per_trade_usdt` / risk a share (entry minus stop) |
-| position cap | budget x `max_position_pct` / entry |
-| max order | `max_order_usdt` / entry |
-| cash | (budget minus the cash buffer) / entry, never more than the cash in `trader/portfolio.json` |
+| max loss | Net Risk: the price move to the stop, the entry fee, the exit fee and slippage |
+| position | the cost, plus what is already held of this Pair, against `max_position_pct` of the budget |
+| max order | the cost, against `max_order_usdt` |
+| cash | the cost, against what open positions leave of the budget (or the cash in `trader/portfolio.json`, when that is less), minus the buffer |
 
-The entry it sizes at: the limit price with `--limit`. For a market order, the
-plan's entry, or the price in `trader/prices.json` if it is fresh (under 15
-minutes old) and higher. A price that ran up since the plan means a bigger
-loss at the same stop, so fewer shares. A lower price never shrinks the risk.
+Binance's own largest market sell for the Pair is a limit too. The cost is
+counted at the entry limit, the most the buy can pay.
 
-It refuses, and writes no order, when: the size is zero shares, the order is
-under the minimum, reward:risk is under `min_reward_risk`, the stop is not
-below the entry, the target is not above it (the move already happened), the
-plan is for another day, the ticker is blocked, or the plan is a short. Say
-the reason to the user in one line.
+It refuses, and writes no Order List, when:
+
+- the trade is too small for Binance. The exits are checked with 10% to spare,
+  because Binance checks them only after the buy has filled;
+- the cost is under `min_order_usdt`, or reward-to-risk is under `min_reward_risk`;
+- nothing is left to spend, or the Pair is blocked;
+- the plan is for another Trading Day (UTC), or its entry was priced with a
+  different `entry_buffer_pct`: make a new one.
+
+Say the reason to the user in one line. Never raise a limit to get around it.
 
 ## Step 3: show the user
 
-Show the four limits, which one decided the size, the shares, the dollars
-and the max loss at the stop. Say plainly that a stop is an order, not a
-promise: in a fast market it can fill below the stop. Then hand over to
-`/trader-risk`.
+Show the quantity, the limit that decided it, the cost, the Net Risk and the
+Max Hold. Say plainly that a stop is a plan, not a guarantee. Then hand over to
+`/trader-risk`. Until its own crypto version lands it BLOCKs this file with a
+format reason: if it does, say so and stop there.
 
-## Example: the reel
+## The Order List
 
-TSLA on Monday 2026-10-19. Opening-range breakout: entry 364.18 at 10:15 AM,
-stop 358.32 (the opening-range midpoint), target 370.04 (1R). Risk 5.86 a
-share. The example config: $5,000 budget, 10% cash buffer, $50 max loss.
-
-| limit | the math | shares |
-| --- | --- | --- |
-| max loss | $50 / 5.86 | **8 (decides it)** |
-| position cap | 75% of $5,000 = $3,750 / 364.18 | 10 |
-| max order | $4,000 / 364.18 | 10 |
-| cash | $5,000 minus $500 = $4,500 / 364.18 | 12 |
-
-8 shares = $2,913.44. Max loss at the stop: 8 x 5.86 = $46.88. It writes:
+One trade is one Order List, with one "yes". The buy fills completely or not at
+all. Once it has filled, Binance itself holds both exits, sized to what the
+buy left after its fee, and when one fills the other is cancelled:
 
 ```json
-{"symbol": "TSLA", "side": "buy", "qty": "8", "type": "market", "time_in_force": "day",
- "order_class": "bracket", "take_profit_limit_price": "370.04", "stop_loss_stop_price": "358.32",
- "why": "opening-range breakout on TSLA: 8 shares, bound by your $50 max loss per trade (8 x 5.86 = $46.88 at the stop)",
- "plan": {"entry": 364.18, "stop": 358.32, "target": 370.04, "risk_per_share": 5.86, "max_loss": 46.88,
-          "setup": "orb", "entry_time": "10:15 AM", "flat_by": "15:55"}}
+{"kind": "entry",
+ "order": {"symbol": "BTCUSDT",
+   "workingType": "LIMIT", "workingSide": "BUY", "workingTimeInForce": "FOK",
+   "workingPrice": "45617.63", "workingQuantity": "0.08220",
+   "pendingSide": "SELL",
+   "pendingAboveType": "LIMIT_MAKER", "pendingAbovePrice": "46417.81",
+   "pendingBelowType": "STOP_LOSS", "pendingBelowStopPrice": "45379.10"},
+ "max_hold_minutes": 480,
+ "why": "...", "plan": {"net_risk": "29.27853881"}}
 ```
 
-`why` and `plan` are notes for trader-risk and trader-broker. They are never
-sent to Alpaca. With the stop at 300.00 instead, one share would risk 64.18,
-more than the $50 max loss: no order. At 10:52 the real quote was 366.48, so
-the same plan sizes to 6 shares at 8.16 a share, and reward:risk falls to
-0.44: refused, because the move it was waiting for has mostly happened.
+A risk PASS and a "yes" are bound to its Fingerprint, which covers every field
+of `order` and Max Hold. Change any of them, even a trailing zero, and it is a
+different Order List that needs both again. `why` and `plan` (shortened here) are
+notes: they are never sent, and trader-risk works out its own figures. Never
+edit the file by hand.
 
-## Weights mode (kept from v1)
+## Example
 
-`--weights AAPL=22.04,KO=10.86` or `--targets FILE` (`targets.example.json`
-here) splits a budget across a list by weight: the cash buffer comes off the
-top, weights are renormalised to 100, any stock over `max_position_pct` is
-pinned at the cap and its excess shared out, slices under the minimum order
-are dropped, and amounts round to whole dollars so nothing is left idle by
-accident. With `"max_position_pct": 25` and `"fractional": true`, the example
-file gives AAPL $1,250 (capped), AXP $1,119, GOOGL $823, KO $708, BAC $600.
-With `"fractional": false` (the example config) it buys whole shares and
-needs prices (`--prices trader/prices.json`). These are plain buys with no stop: trader-risk blocks them while
-`require_stop` is true and counts each one against `max_trades_per_day`. Use
-a separate config (`--config`) for a long-term split.
+BTCUSDT, Tuesday December 22 2026, real Binance prices, from the recording the
+tests use, with the example config:
+
+```
+python3 size.py --offline tests/fixtures/binance/2026-12 --now "2026-12-22 15:42Z"
+Order List: BTCUSDT long on Binance Spot, Trading Day 2026-12-22, paper.
+  Buy             0.08220 BTC at 45617.63 or lower, all or nothing
+  Stop            45379.10  a market sell once the price gets there
+  Take-profit     46417.81  a maker-only limit sell
+  Max Hold        480 minutes (8h00) from the entry fill
+  Cost            3749.77 USDT. The exits sell 0.08211 BTC, what the entry fee leaves
+  Net Risk        29.28 USDT if the stop is hit, after fees and slippage
+  Net Reward      57.79 USDT if the take-profit fills, after fees
+  Reward-to-risk  1.9736
+Limits, in USDT:
+  Max loss        50.00  max_loss_per_trade_usdt
+  Position      3750.00  75% of the 5000.00 budget  <- decides the size
+  Max order     4000.00  max_order_usdt
+  Cash          4500.00  the budget, 5000.00, less the 500.00 buffer
+A stop is a plan, not a guarantee: a gap or a fast market can fill past it.
+Nothing was placed. Next: /trader-risk checks it, then /trader-broker asks you yes or no.
+```
+
+With a max loss of 20 USDT instead, the max loss decides: 0.05636 BTC.
+
+If it prints `can't resolve data-api.binance.vision: your DNS is blocking it,
+see the README (Network)`, tell the user to follow the README's Network
+section. Do not work around the block.
 
 ## Rules
 
 - Proposals only. This skill never calls a broker tool.
 - Never size money the user has not said is for this. Ask for the budget and the max loss.
-- Every number comes from the config, the plan or the prices. Nothing is guessed.
+- Every number comes from the config, the plan, the portfolio or Binance. Nothing is guessed.
 - No projections: never say what a trade will make. A target is a plan, not a forecast.
-- Free Yahoo prices are unofficial and can lag. The broker's price is the one that fills.
+- Quote the net figures. Long only.
 
 ## What it never does
 
 It never places, approves or schedules an order, never raises a limit on its
-own, never shrinks a stop to fit more shares, and never sizes options,
-margin or short positions.
+own, never moves a stop to fit a bigger size, and never sizes options, margin
+or short positions.
 
 ## Safety
 

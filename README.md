@@ -92,7 +92,7 @@ Whether getting around a provider's block is allowed where you live is your call
 | `/trader-exit` | Exit Planner | Sets your stop, your take-profit and your Max Hold before you enter, net of fees and slippage, so you know how you get out. |
 | `/trader-timemachine` | Time Machine | Replays every possible outcome of a trade before you risk a dollar: 10,000 simulated sessions plus every past time the setup fired. |
 | `/trader-risk` | Risk Manager | Checks every trade against your limits and stops anything over them. |
-| `/trader-budget` | Budget Manager | Sizes every position to your budget and your max loss per trade. |
+| `/trader-budget` | Budget Manager | Sizes each trade to your budget and your max loss, net of fees and slippage, and writes it as one Order List. |
 | `/trader-broker` | Order Executor | Sends approved orders to your broker, paper trading by default, never without your yes. |
 | `/trader-alerts` | Price Alerts | Rings when a price, a stop or the opening bell hits. |
 | `/trader-analyst` | Earnings Analyst | Reads earnings reports and sums up what changed. |
@@ -175,10 +175,11 @@ The tests run offline, on fixtures cut from real data: TSLA's 5-minute bars
 for the 60 days to October 19 2026, Yahoo's TSLA headlines that morning,
 Binance's bars for the core five Pairs, the House Clerk's 2026 index, real PTR text and
 real XBRL facts. They reproduce the numbers in the example above, except
-steps 1, 3 and 4: those are from the equities version (`equities-v2`), and the
-scanner, the entry timer and the exit planner now read Binance. The Time
-Machine, the budget and the alerts cannot read the exit planner's new file
-until their own crypto versions land.
+steps 1, 3, 4 and 6: those are from the equities version (`equities-v2`), and
+the scanner, the entry timer, the exit planner and the budget now read Binance.
+The Time Machine and the alerts cannot read the exit planner's new file, and the
+risk check blocks the budget's new Order List, until their own crypto versions
+land.
 
 ## Fine print
 
@@ -235,7 +236,7 @@ trader-entry/       SKILL.md, entry.py
 trader-exit/        SKILL.md, exit.py
 trader-timemachine/ SKILL.md, timemachine.py
 trader-risk/        SKILL.md, check.py
-trader-budget/      SKILL.md, size.py, config.example.json, targets.example.json
+trader-budget/      SKILL.md, size.py, config.example.json
 trader-broker/      SKILL.md, ticket.py, claude_desktop_config.example.json
 trader-alerts/      SKILL.md, alerts.py, alerts.example.json
 trader-analyst/     SKILL.md, facts.py, metrics.example.json

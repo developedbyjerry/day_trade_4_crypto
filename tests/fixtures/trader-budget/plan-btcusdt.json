@@ -1,0 +1,45 @@
+{
+  "created_by": "trader-exit",
+  "created_ms": 1797954060000,
+  "source": "binance",
+  "offline": "2026-12",
+  "symbol": "BTCUSDT",
+  "setup": "orb",
+  "day": "2026-12-22",
+  "trigger": {
+    "price": "45594.83",
+    "open_ms": 1797953700000,
+    "closed_ms": 1797954000000
+  },
+  "opening_range": {
+    "high": "45510",
+    "low": "45248.2"
+  },
+  "entry": "45617.63",
+  "stop": "45379.10",
+  "take_profit": "46417.81",
+  "max_hold_minutes": 480,
+  "stop_rule": "or-mid",
+  "stop_why": "the Opening Range midpoint",
+  "target_rule": "2R",
+  "costs": {
+    "taker_fee_pct": "0.1",
+    "maker_fee_pct": "0.1",
+    "slippage_pct": "0.05",
+    "entry_buffer_pct": "0.05"
+  },
+  "figures": {
+    "qty": "0.08768",
+    "exit_qty": "0.08759",
+    "cost": "3999.75379840",
+    "entry_fee": "4.10558670",
+    "stop_fee": "3.97276799",
+    "stop_slippage": "1.98737768",
+    "tp_fee": "4.06573598",
+    "net_risk": "30.95857508",
+    "net_reward": "61.91644352",
+    "failures": []
+  },
+  "reward_risk": "1.9999",
+  "notes": []
+}

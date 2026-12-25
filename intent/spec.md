@@ -150,7 +150,7 @@ Renamed (the pack is USDT-only, so the name says the unit): `max_order_usdt`, `m
 
 | key | default | notes |
 | --- | --- | --- |
-| `budget` | 5000 | USDT |
+| `budget` | 5000 | USDT. 5000 is the example file's value: a config without it is refused, not defaulted |
 | `cash_buffer_pct` | 10 | unchanged |
 | `max_position_pct` | 75 | unchanged |
 | `max_order_usdt` | 4000 | renamed |
@@ -309,7 +309,15 @@ Writes the plan: stop, take-profit, `max_hold_minutes`. Prices are rounded to th
 
 ## Budget (`trader-budget`)
 
-Sizes with the `net-risk` block's `size` (**Money: Net Risk**), passing the smallest of its spend limits as `max_spend_usdt`, and writes one proposed Order List to `trader/orders.json` with the `order-list` block's `entry_order` (**Order List**). It blocks when the sized trade has any `failures`, or its cost is under `min_order_usdt`.
+Sizes with the `net-risk` block's `size` (**Money: Net Risk**), passing the smallest of its spend limits as `max_spend_usdt`, and writes one proposed Order List to `trader/orders.json` with the `order-list` block's `entry_order` (**Order List**). It blocks when the sized trade has any `failures`, or its cost is under `min_order_usdt`. Settled in issue #10:
+
+- **Entry**: `entry_limit` of the plan's `trigger.price` with the budget's own `costs`. A plan whose `entry` differs (another `entry_buffer_pct`, or a hand edit) is refused, since its take-profit was placed for that entry. There is no market order, no `--limit`, and no price refresh: the all-or-nothing limit is the worst price.
+- **Spend limits**: position (`max_position_pct` of `budget`, less the cost of what is already held of the Pair), `max_order_usdt`, and cash (the smaller of `budget` less the cost of every open position and the portfolio's cash, less `cash_buffer_pct` of `budget`). The first of the smallest is the one named. A limit with nothing left is refused.
+- **`trader/portfolio.json`**, optional: it reads `cash`, and `symbol` and `cost` (USDT) of each row of `positions`, which holds open positions only. All are Decimal Strings; a JSON number is refused. The broker (#12) writes these keys.
+- **Also refused**: a reward-to-risk under `min_reward_risk`, a Pair on `blocked`, and a plan whose `day` is not the run's Trading Day or whose trigger closed after the run's moment. Quiet hours, `opoAllowed`, day limits and live prices are the risk check's.
+- **Config**: `budget` has no default; `--budget` replaces it for one run. A key set to `null` is refused.
+- **`trader/orders.json`** (also what `--json` prints): `created_by`, `created_ms`, `source`, `offline` (offline runs only), `status` (`"proposed"`), `paper` and `orders`, one entry Proposal. Its `plan` holds `setup`, `day`, `bound_by` (`max_loss`, `max_position`, `max_order`, `cash` or `max_qty`), `exit_qty`, `cost`, `entry_fee`, `net_risk`, `net_reward` and `reward_risk`. A refused run writes nothing, so an earlier file stays; its Fingerprint still names that earlier trade.
+- **Removed**: the weights mode (`--weights`, `--targets`, `targets.example.json`). It wrote plain buys with no stop, which are not Proposals.
 
 ## Order List (the unit of every trade)
 

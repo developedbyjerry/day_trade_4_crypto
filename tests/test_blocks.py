@@ -18,6 +18,7 @@ from _load import load
 
 scan = load("trader-scanner", "scan")
 exitp = load("trader-exit", "exit")
+budget = load("trader-budget", "size")
 BlockError = scan.BlockError
 D = Decimal
 
@@ -158,6 +159,129 @@ class NetRisk(unittest.TestCase):
                 self.size(*caps)
         with self.assertRaises(exitp.BlockError):
             exitp.entry_limit(D(0), self.FILTERS, self.COSTS)
+
+
+class OrderList(unittest.TestCase):
+    FILTERS = {"tick": D("0.01000000"), "step": D("0.00001000"), "min_qty": D("0.00001"), "max_qty": D(100),
+               "min_notional": D(5)}
+    # both Fingerprints were taken apart from the script, with sha256sum over the JSON typed out by hand
+    ENTRY_PRINT = "83d59b5cb945f2e0"
+    FLATTEN_PRINT = "19e54b86e26026ef"
+
+    def entry(self, **over):
+        asked = dict({"pair": "BTCUSDT", "entry": D("64250.01"), "stop": D(63600), "take_profit": D(65500),
+                      "qty": D("0.0015"), "max_hold_minutes": 480, "filters": self.FILTERS}, **over)
+        return budget.entry_order(**asked)
+
+    def flatten(self, **over):
+        asked = dict({"pair": "BTCUSDT", "qty": D("0.00149"), "cancel_order_list_id": 1234,
+                      "filters": self.FILTERS}, **over)
+        return budget.flatten_order(**asked)
+
+    def refused(self, proposal, says):
+        for read in (budget.read_order, lambda p: budget.off_grid(p, self.FILTERS)):
+            with self.assertRaises(budget.BlockError, msg=repr(proposal)) as caught:
+                read(proposal)
+            self.assertIn(says, str(caught.exception))
+            self.assertNotIn("\n", str(caught.exception))
+
+    def test_an_entry_is_one_opoco_order_list_in_binances_own_fields(self):
+        self.assertEqual(self.entry(why="a breakout", plan={"net_risk": "1.00000000"}), {
+            "kind": "entry",
+            "order": {"symbol": "BTCUSDT", "workingType": "LIMIT", "workingSide": "BUY", "workingTimeInForce": "FOK",
+                      "workingPrice": "64250.01", "workingQuantity": "0.00150", "pendingSide": "SELL",
+                      "pendingAboveType": "LIMIT_MAKER", "pendingAbovePrice": "65500.00",
+                      "pendingBelowType": "STOP_LOSS", "pendingBelowStopPrice": "63600.00"},
+            "max_hold_minutes": 480, "why": "a breakout", "plan": {"net_risk": "1.00000000"}})
+
+    def test_a_flatten_is_a_market_sell_and_the_list_it_cancels(self):
+        self.assertEqual(self.flatten(why="Max Hold ran out"), {
+            "kind": "flatten", "order": {"symbol": "BTCUSDT", "side": "SELL", "type": "MARKET", "quantity": "0.00149"},
+            "cancel_order_list_id": 1234, "why": "Max Hold ran out"})
+
+    def test_reading_gives_the_values_back_with_the_fingerprint(self):
+        self.assertEqual(budget.read_order(self.entry()), {
+            "kind": "entry", "pair": "BTCUSDT", "qty": D("0.0015"), "entry": D("64250.01"), "stop": D(63600),
+            "take_profit": D(65500), "max_hold_minutes": 480, "fingerprint": self.ENTRY_PRINT})
+        self.assertEqual(budget.read_order(self.flatten()), {
+            "kind": "flatten", "pair": "BTCUSDT", "qty": D("0.00149"), "cancel_order_list_id": 1234,
+            "fingerprint": self.FLATTEN_PRINT})
+
+    def test_a_change_to_any_leg_or_max_hold_changes_the_fingerprint(self):
+        changed = [self.entry(**{name: value}) for name, value in (
+            ("pair", "ETHUSDT"), ("entry", D("64250.02")), ("stop", D("63600.01")), ("take_profit", D("65500.01")),
+            ("qty", D("0.00151")), ("max_hold_minutes", 485))]
+        changed += [self.flatten(), self.flatten(pair="ETHUSDT"), self.flatten(qty=D("0.00148")),
+                    self.flatten(cancel_order_list_id=1235), self.flatten(cancel_order_list_id=None)]
+        prints = {budget.read_order(p)["fingerprint"] for p in [self.entry()] + changed}
+        self.assertEqual(len(prints), 12)
+
+    def test_the_fingerprint_ignores_the_notes_and_the_order_of_the_keys(self):
+        noted = self.entry(why="other words", plan={"net_risk": "9"})
+        turned = dict(reversed(list(noted.items())), order=dict(reversed(list(noted["order"].items()))))
+        for proposal in (noted, turned, json.loads(json.dumps(noted))):
+            self.assertEqual(budget.read_order(proposal)["fingerprint"], self.ENTRY_PRINT)
+
+    def test_every_field_is_required_and_no_other_is_accepted(self):
+        for good, notes in ((self.entry(why="x", plan={}), ("why", "plan")), (self.flatten(why="x"), ("why",))):
+            for name in good:
+                if name not in notes:
+                    self.refused({k: v for k, v in good.items() if k != name}, name)
+            for name in good["order"]:
+                self.refused(dict(good, order={k: v for k, v in good["order"].items() if k != name}), name)
+            self.refused(dict(good, order=dict(good["order"], workingIcebergQty="0.00010")), "workingIcebergQty")
+            self.refused(dict(good, listClientOrderId="mine"), "listClientOrderId")
+        self.refused(dict(self.flatten(), plan={}), "plan")
+
+    def test_a_fixed_field_cannot_be_altered(self):
+        entry, flatten = self.entry(), self.flatten()
+        for good, name, bad in ((entry, "workingSide", "SELL"), (entry, "workingType", "MARKET"),
+                                (entry, "workingTimeInForce", "GTC"), (entry, "pendingSide", "BUY"),
+                                (entry, "pendingAboveType", "LIMIT"), (entry, "pendingBelowType", "STOP_LOSS_LIMIT"),
+                                (entry, "pendingBelowType", None), (flatten, "side", "BUY"), (flatten, "type", "LIMIT")):
+            self.refused(dict(good, order=dict(good["order"], **{name: bad})), name)
+
+    def test_values_that_are_not_sound_are_refused(self):
+        entry, flatten = self.entry(), self.flatten()
+        for name in ("workingPrice", "workingQuantity", "pendingAbovePrice", "pendingBelowStopPrice"):
+            for bad in (D("64250.01"), 64250, 64250.01, None, "", "0", "0.00", "-1", "+1", " 1", "1_0", "1E+4", "NaN",
+                        "abc", "1\n"):
+                self.refused(dict(entry, order=dict(entry["order"], **{name: bad})), name)
+        for bad in ("BTCUSD", "btcusdt", "BTC/USDT", "USDT", "BTCUSDT\n", None, 5):
+            self.refused(dict(entry, order=dict(entry["order"], symbol=bad)), "symbol")
+        for bad in (0, -5, 482, "480", 480.0, D(480), True, None):
+            self.refused(dict(entry, max_hold_minutes=bad), "max_hold_minutes")
+        for bad in (-1, "1234", 1.0, True):
+            self.refused(dict(flatten, cancel_order_list_id=bad), "cancel_order_list_id")
+        self.assertEqual(budget.read_order(self.flatten(cancel_order_list_id=0))["cancel_order_list_id"], 0)
+        for bad in (None, [], "entry", {}, dict(entry, kind="exit"), dict(entry, kind=["entry"])):
+            self.refused(bad, "kind")
+        self.refused(dict(entry, order=[]), "order")
+
+    def test_a_stop_goes_under_the_entry_and_the_take_profit_over_it(self):
+        order = self.entry()["order"]
+        for name in ("pendingBelowStopPrice", "pendingAbovePrice"):
+            self.refused(dict(self.entry(), order=dict(order, **{name: "64250.01"})), name)
+
+    def test_off_grid_names_what_is_not_in_canonical_form(self):
+        good, flatten = self.entry(), self.flatten()
+        self.assertEqual(budget.off_grid(good, self.FILTERS), [])
+        self.assertEqual(budget.off_grid(flatten, self.FILTERS), [])
+        off = dict(good["order"], workingQuantity="0.0015", workingPrice="64250.015", pendingBelowStopPrice="063600.00")
+        self.assertEqual(budget.off_grid(dict(good, order=off), self.FILTERS),
+                         ["workingPrice", "workingQuantity", "pendingBelowStopPrice"])
+        self.assertEqual(budget.off_grid(dict(flatten, order=dict(flatten["order"], quantity="0.001495")), self.FILTERS),
+                         ["quantity"])
+
+    def test_the_builders_refuse_rather_than_round(self):
+        for name, bad in (("entry", D("64250.015")), ("stop", D("63600.001")), ("take_profit", D("65500.001")),
+                          ("qty", D("0.001505")), ("qty", D(0)), ("qty", 0.0015), ("stop", D(64300)), ("pair", "BTCUSD"),
+                          ("max_hold_minutes", 7)):
+            with self.assertRaises(budget.BlockError, msg=name):
+                self.entry(**{name: bad})
+        for name, bad in (("qty", D("0.001495")), ("qty", D(0)), ("cancel_order_list_id", "1234")):
+            with self.assertRaises(budget.BlockError, msg=name):
+                self.flatten(**{name: bad})
 
 
 def ms(text):

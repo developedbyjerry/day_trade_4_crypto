@@ -1,879 +1,1063 @@
 #!/usr/bin/env python3
-"""Position sizing for trader-budget. Standard library only, no network.
+"""Budget Manager for trader-budget: sizes one trade to your budget and your max loss, and writes it
+as one Order List. Standard library only. Long only. It never places an order.
 
-Default mode: sizes ONE day trade from trader/plan.json (written by
-trader-exit) to your budget and your max loss per trade, then writes one
-bracket order (entry, stop-loss, take-profit) to trader/orders.json in the
-shape of Alpaca's place_stock_order. It never places anything: trader-risk
-checks the order and trader-broker asks you yes or no.
+    python3 size.py                       # trader/plan.json and trader/config.json
+    python3 size.py --write               # also save trader/orders.json
+    python3 size.py --budget 2000         # another budget for this one run
+    python3 size.py --offline tests/fixtures/binance/2026-12 --now "2026-12-22 15:42Z"
 
-    python3 size.py                                  # trader/plan.json + trader/config.json
-    python3 size.py --write                          # write trader/orders.json
-    python3 size.py --limit                          # a limit order at the plan's entry
-    python3 size.py --limit 364.00 --write           # a limit order at 364.00
-    python3 size.py --now "2026-10-19 10:15" --json  # pin the clock (New York time)
+The size is the largest quantity, on the Pair's step, that stays inside every limit:
 
-How many shares. Whole shares only: Alpaca takes no fractions in a bracket.
+  max loss    Net Risk is at most max_loss_per_trade_usdt: the price move to the stop, the entry
+              fee, the exit fee and slippage
+  position    the cost, with what you already hold of this Pair, is at most max_position_pct of the budget
+  max order   the cost is at most max_order_usdt
+  cash        the cost is at most what is left of the budget after open positions, or the cash in
+              trader/portfolio.json when that is less, after the cash buffer (cash_buffer_pct of the budget)
 
-    shares = floor of the smallest of
-      max loss       max_loss_per_trade_usdt / risk per share (entry minus stop)
-      position cap   budget x max_position_pct / entry
-      max order      max_order_usdt / entry
-      cash           (budget minus the cash buffer) / entry
-                     (and no more than the cash in trader/portfolio.json, if you have one)
+Binance's own largest market sell is a limit too. A trade that comes out too small for Binance, or
+under min_order_usdt, or with a reward-to-risk under min_reward_risk, is refused: no Order List.
 
-The entry it sizes at: a limit order's limit price; for a market order the
-plan's entry, or the price in trader/prices.json if that is fresh (under 15
-minutes old) and higher, because a price that ran up since the plan means a
-bigger loss at the same stop. Zero shares (the stop is too far away for your
-max loss) is a plain refusal: no order is written. So is a reward:risk under
-min_reward_risk (the price ran toward the target since the plan).
+The Order List: a buy limit at the plan's entry (the trigger plus entry_buffer_pct) that fills
+completely or not at all, then a maker-only take-profit and a market-trigger stop, which sell what the
+buy left after its fee. It carries the plan's Max Hold.
 
-Weights mode (kept from v1, no longer the headline): split a budget across a
-list of stocks by weight.
+trader/config.json: budget (no default), cash_buffer_pct (10), max_position_pct (75), max_order_usdt
+(4000), min_order_usdt (5), max_loss_per_trade_usdt (50), min_reward_risk (1.0), taker_fee_pct and
+maker_fee_pct (0.10), slippage_pct and entry_buffer_pct (0.05), blocked, paper.
 
-    python3 size.py --weights AAPL=22.04,AXP=17.14,GOOGL=12.62,KO=10.86,BAC=9.20
-    python3 size.py --targets my-weights.json --budget 5000 --write
-    python3 size.py --weights ... --whole-shares --prices trader/prices.json
+The tick, the step and the smallest order come from Binance's keyless market-data host. --offline DIR
+reads recorded Binance answers instead, and needs --now. Every time shown is UTC.
 
-  1. cash buffer   budget x cash_buffer_pct stays in cash, never invested
-  2. weights       renormalised to 100 over the stocks you keep (blocked
-                   tickers are dropped first; --top N keeps the N biggest)
-  3. cap           no stock gets more than max_position_pct of the budget;
-                   anything over the cap is shared out to the others by
-                   weight, again and again until nobody is over
-  4. min order     a slice under min_order_usdt is dropped and its weight
-                   shared out, so you never place a $2 order
-  5. rounding      whole dollars by default (--cents for cents); the rounding
-                   dollar goes to the biggest position that is not capped
-  6. whole shares  with --whole-shares or "fractional": false; needs prices
-
-Money that cannot be invested is reported as "left idle", never hidden.
+A stop is a plan, not a guarantee: a gap or a fast market can fill past it.
+Exit code 0 with an Order List, 1 when it was refused or could not run (the reason is one plain line).
 """
 
 import argparse
-import datetime
 import json
-import math
 import os
+import re
 import sys
+from decimal import ROUND_FLOOR
 
-# v2 defaults: the contract's config.example.json. Missing keys fall back to these.
-DEFAULTS = {
-    "budget": None,
-    "cash_buffer_pct": 10,
-    "max_position_pct": 75,
-    "max_order_usdt": 4000,
-    "min_order_usdt": 5,
-    "max_loss_per_trade_usdt": 50,
-    "max_daily_loss_usdt": 150,
-    "max_trades_per_day": 3,
-    "max_orders_per_day": 10,
-    "min_reward_risk": 1.0,
-    "require_stop": True,
-    "no_entries_before": None,
-    "no_entries_after": None,
-    "flat_by": "15:55",
-    "fractional": False,
-    "broker": "alpaca",
-    "paper": True,
-    "blocked": [],
-    "allow_options": False,
-    "allow_margin": False,
-    "allow_short": False,
-    "pdt_guard": False,
+# --- shared: errors ---
+class BlockError(Exception):
+    """The one error a Shared Block raises: one plain line, printed by the script's main()."""
+# --- end shared: errors ---
+
+
+# --- shared: precision ---
+import json
+from decimal import ROUND_HALF_EVEN, ROUND_HALF_UP, Decimal, InvalidOperation
+
+
+def parse_decimal(value):
+    """A str, an int or a Decimal -> an exact, finite Decimal. A float is never accepted."""
+    if isinstance(value, bool) or not isinstance(value, (str, int, Decimal)):
+        raise BlockError("not an exact number: %r" % (value,))
+    try:
+        number = Decimal(value)
+    except InvalidOperation:
+        raise BlockError("not a number: %r" % (value,))
+    if not number.is_finite():
+        raise BlockError("not a finite number: %r" % (value,))
+    return number
+
+
+def _refuse_constant(name):
+    raise BlockError("not a finite number: %s" % name)
+
+
+def load_json(text):
+    """JSON text or bytes, with every decimal number read as a Decimal and NaN refused."""
+    try:
+        return json.loads(text, parse_float=Decimal, parse_constant=_refuse_constant)
+    except (ValueError, InvalidOperation) as e:
+        raise BlockError("not valid JSON: %s" % e)
+
+
+def decimal_string(number):
+    """The one way a Decimal is written: plain notation, never an exponent."""
+    return format(number, "f")
+
+
+def _unit(unit):
+    if unit <= 0:
+        raise BlockError("a tick or step must be above zero, not %s" % decimal_string(unit))
+    return unit
+
+
+def _too_large(number):
+    return BlockError("too large to compute exactly: %s" % number)
+
+
+def is_aligned(number, unit):
+    """True when number is an exact multiple of its tick or step."""
+    try:
+        return number % _unit(unit) == 0
+    except InvalidOperation:
+        raise _too_large(number)
+
+
+def round_price(price, tick, direction):
+    """price on the tick, rounded "up" or "down": the caller names the worse case."""
+    if direction not in ("up", "down"):
+        raise BlockError('a price rounds "up" or "down", not %r' % (direction,))
+    try:
+        below = price // _unit(tick) * tick
+    except InvalidOperation:
+        raise _too_large(price)
+    return below + tick if direction == "up" and below < price else below
+
+
+def floor_qty(qty, step):
+    """qty rounded down to the step."""
+    return round_price(qty, step, "down")
+
+
+def canonical(number, unit):
+    """The one spelling of an aligned price or quantity: exactly its tick's or step's decimal places."""
+    if not is_aligned(number, unit):
+        raise BlockError("%s is not a multiple of %s" % (decimal_string(number), decimal_string(unit)))
+    places = max(0, -unit.normalize().as_tuple().exponent)
+    return format(number, ".%df" % places)
+
+
+def _usdt(amount, unit, rounding):
+    try:
+        return decimal_string(amount.quantize(Decimal(unit), rounding=rounding))
+    except InvalidOperation:
+        raise _too_large(amount)
+
+
+def usdt_string(amount):
+    """A USDT amount as it is stored: 8 decimal places."""
+    return _usdt(amount, "0.00000001", ROUND_HALF_EVEN)
+
+
+def usdt_shown(amount):
+    """A USDT amount as people see it: 2 decimal places."""
+    return _usdt(amount, "0.01", ROUND_HALF_UP)
+# --- end shared: precision ---
+
+
+# --- shared: net-risk ---
+from decimal import Decimal
+
+MIN_HEADROOM = Decimal("0.10")  # on the exit legs: Binance checks them only after the entry has filled
+
+
+def _rates(costs):
+    """The four config percentages as fractions, by their config names."""
+    rates = {}
+    for name in ("taker_fee_pct", "maker_fee_pct", "slippage_pct", "entry_buffer_pct"):
+        try:
+            pct = parse_decimal(costs.get(name))
+        except BlockError as e:
+            raise BlockError("%s: %s" % (name, e))
+        if not 0 <= pct < 100:
+            raise BlockError("%s must be at least 0 and below 100, not %s" % (name, decimal_string(pct)))
+        rates[name] = pct / 100
+    return rates
+
+
+def _check_prices(entry, stop, take_profit, tick):
+    for name, price in (("entry", entry), ("stop", stop), ("take-profit", take_profit)):
+        if not is_aligned(parse_decimal(price), tick):
+            raise BlockError("the %s %s is not on the tick %s" % (name, decimal_string(price), decimal_string(tick)))
+    if not 0 < stop < entry < take_profit:
+        raise BlockError("a long trade needs 0 < stop < entry < take-profit, not stop %s, entry %s, take-profit %s"
+                         % tuple(decimal_string(price) for price in (stop, entry, take_profit)))
+
+
+def _trade(entry, stop, take_profit, qty, filters, rates):
+    """The one formula. The entry fee is taken from the Coin bought, so it is never added to the cost."""
+    exit_qty = floor_qty(qty * (1 - rates["taker_fee_pct"]), filters["step"])
+    cost = qty * entry
+    stop_slippage = exit_qty * stop * rates["slippage_pct"]
+    stop_gross = exit_qty * stop - stop_slippage
+    stop_fee = stop_gross * rates["taker_fee_pct"]
+    tp_gross = exit_qty * take_profit
+    tp_fee = tp_gross * rates["maker_fee_pct"]
+    net_risk, net_reward = cost - (stop_gross - stop_fee), tp_gross - tp_fee - cost
+    headroom = 1 + MIN_HEADROOM
+    checks = (("entry_min_qty", qty < filters["min_qty"] or qty == 0),
+              ("entry_max_qty", qty > filters["max_qty"]),
+              ("entry_min_notional", cost < filters["min_notional"]),
+              ("exit_min_qty", exit_qty < filters["min_qty"] * headroom),
+              ("exit_min_notional", exit_qty * stop < filters["min_notional"] * headroom))
+    return {"qty": qty, "exit_qty": exit_qty, "cost": cost, "entry_fee": (qty - exit_qty) * entry,
+            "stop_proceeds": stop_gross - stop_fee, "stop_fee": stop_fee, "stop_slippage": stop_slippage,
+            "tp_proceeds": tp_gross - tp_fee, "tp_fee": tp_fee, "net_risk": net_risk, "net_reward": net_reward,
+            "reward_risk": net_reward / net_risk if qty else None,
+            "failures": [code for code, failed in checks if failed]}
+
+
+def entry_limit(trigger, filters, costs):
+    """The all-or-nothing buy's limit: the trigger plus the entry buffer, rounded up to the tick."""
+    if parse_decimal(trigger) <= 0:
+        raise BlockError("the trigger price must be above zero, not %s" % decimal_string(trigger))
+    return round_price(trigger * (1 + _rates(costs)["entry_buffer_pct"]), filters["tick"], "up")
+
+
+def assess(entry, stop, take_profit, qty, filters, costs):
+    """The trade at one quantity, net of fees and slippage. "failures" names the venue filters it fails."""
+    _check_prices(entry, stop, take_profit, filters["tick"])
+    if parse_decimal(qty) < 0 or not is_aligned(qty, filters["step"]):
+        raise BlockError("the quantity %s is not zero or more on the step %s"
+                         % (decimal_string(qty), decimal_string(filters["step"])))
+    return _trade(entry, stop, take_profit, qty, filters, _rates(costs))
+
+
+def size(entry, stop, take_profit, filters, costs, max_loss_usdt, max_spend_usdt):
+    """The trade at the largest quantity inside both caps and max_qty. "bound_by" names the cap that stopped it."""
+    _check_prices(entry, stop, take_profit, filters["tick"])
+    for name, cap in (("max_loss_usdt", max_loss_usdt), ("max_spend_usdt", max_spend_usdt)):
+        if parse_decimal(cap) <= 0:
+            raise BlockError("%s must be above zero, not %s" % (name, decimal_string(cap)))
+    rates, step = _rates(costs), filters["step"]
+
+    def at(steps):
+        return _trade(entry, stop, take_profit, steps * step, filters, rates)
+
+    def fits(trade):
+        return trade["net_risk"] <= max_loss_usdt and trade["cost"] <= max_spend_usdt
+
+    # Net Risk and cost both rise with every step, so the largest quantity that fits is found by halving
+    most = int(floor_qty(filters["max_qty"], step) / step)
+    low, high = 0, most
+    while low < high:
+        middle = (low + high + 1) // 2
+        if fits(at(middle)):
+            low = middle
+        else:
+            high = middle - 1
+    if low == most:
+        bound_by = "max_qty"
+    else:
+        bound_by = "max_loss" if at(low + 1)["net_risk"] > max_loss_usdt else "max_spend"
+    return dict(at(low), bound_by=bound_by)
+# --- end shared: net-risk ---
+
+
+# --- shared: order-list ---
+import hashlib
+import json
+import re
+
+_ORDERS = {  # Binance's own field names, in the order they are shown; None marks a value that varies
+    "entry": {"symbol": None, "workingType": "LIMIT", "workingSide": "BUY", "workingTimeInForce": "FOK",
+              "workingPrice": None, "workingQuantity": None, "pendingSide": "SELL",
+              "pendingAboveType": "LIMIT_MAKER", "pendingAbovePrice": None,
+              "pendingBelowType": "STOP_LOSS", "pendingBelowStopPrice": None},
+    "flatten": {"symbol": None, "side": "SELL", "type": "MARKET", "quantity": None},
 }
-EPS = 1e-9
-FRESH_MINUTES = 15
-SETUP_WORDS = {"orb": "opening-range breakout", "flag": "flag", "bounce": "oversold bounce"}
+_NUMBERS = {  # the names read_order gives the prices and quantities
+    "entry": {"qty": "workingQuantity", "entry": "workingPrice", "stop": "pendingBelowStopPrice",
+              "take_profit": "pendingAbovePrice"},
+    "flatten": {"qty": "quantity"},
+}
+_BESIDE = {"entry": "max_hold_minutes", "flatten": "cancel_order_list_id"}  # outside the order, but in the Fingerprint
+_NOTES = {"entry": ("why", "plan"), "flatten": ("why",)}                    # display only, never hashed
+
+
+def _check_keys(where, found, required, optional=()):
+    for name in required:
+        if name not in found:
+            raise BlockError("%s has no %s" % (where, name))
+    for name in found:
+        if name not in required and name not in optional:
+            raise BlockError("%s has a field that is not expected: %r" % (where, name))
+
+
+def _check_beside(kind, value):
+    if kind == "entry":
+        if type(value) is not int or value <= 0 or value % 5:
+            raise BlockError("max_hold_minutes must be a whole number above 0 and a multiple of 5, not %r" % (value,))
+    elif value is not None and (type(value) is not int or value < 0):
+        raise BlockError("cancel_order_list_id must be a whole number of 0 or more, or null, not %r" % (value,))
+
+
+def read_order(proposal):
+    """A Proposal's values and its Fingerprint, or BlockError unless it is in the exact expected form."""
+    kind = proposal.get("kind") if isinstance(proposal, dict) else None
+    if not isinstance(kind, str) or kind not in _ORDERS:
+        raise BlockError('a Proposal needs a kind, "entry" or "flatten", not %r' % (kind,))
+    fixed, beside = _ORDERS[kind], _BESIDE[kind]
+    _check_keys("the %s" % kind, proposal, ("kind", "order", beside), _NOTES[kind])
+    order = proposal["order"]
+    if not isinstance(order, dict):
+        raise BlockError("the %s's order is not a JSON object" % kind)
+    _check_keys("the %s's order" % kind, order, fixed)
+    for name, value in fixed.items():
+        if value is not None and order[name] != value:
+            raise BlockError("%s must be %s, not %r" % (name, value, order[name]))
+    if not isinstance(order["symbol"], str) or not re.fullmatch(r"[A-Z0-9]+USDT", order["symbol"]):
+        raise BlockError("symbol must be a USDT Pair such as BTCUSDT, not %r" % (order["symbol"],))
+    read = {"kind": kind, "pair": order["symbol"]}
+    for name, field in _NUMBERS[kind].items():
+        text = order[field]
+        if not isinstance(text, str) or not re.fullmatch(r"[0-9]+(\.[0-9]+)?", text) or parse_decimal(text) <= 0:
+            raise BlockError('%s must be a number above 0 in quotes, such as "0.00150", not %r' % (field, text))
+        read[name] = parse_decimal(text)
+    if kind == "entry" and not read["stop"] < read["entry"] < read["take_profit"]:
+        raise BlockError("a long entry needs pendingBelowStopPrice < workingPrice < pendingAbovePrice, not %s, %s, %s"
+                         % (order["pendingBelowStopPrice"], order["workingPrice"], order["pendingAbovePrice"]))
+    _check_beside(kind, proposal[beside])
+    read[beside] = proposal[beside]
+    core = {"kind": kind, "order": order, beside: proposal[beside]}
+    text = json.dumps(core, sort_keys=True, separators=(",", ":"))
+    read["fingerprint"] = hashlib.sha256(text.encode("utf-8")).hexdigest()[:16]
+    return read
+
+
+def _units(kind, filters):
+    """{order field: the tick or step its value sits on}."""
+    return {field: filters["step" if name == "qty" else "tick"] for name, field in _NUMBERS[kind].items()}
+
+
+def off_grid(proposal, filters):
+    """The order fields not written in canonical form for the Pair's tick or step."""
+    read = read_order(proposal)
+    order, units = proposal["order"], _units(read["kind"], filters)
+    off = []
+    for field in _ORDERS[read["kind"]]:
+        if field in units:
+            number = parse_decimal(order[field])
+            if not is_aligned(number, units[field]) or canonical(number, units[field]) != order[field]:
+                off.append(field)
+    return off
+
+
+def _build(kind, pair, numbers, beside, filters, why, plan=None):
+    order, units = dict(_ORDERS[kind], symbol=pair), _units(kind, filters)
+    for name, field in _NUMBERS[kind].items():
+        try:
+            order[field] = canonical(parse_decimal(numbers[name]), units[field])
+        except BlockError as e:
+            raise BlockError("%s: %s" % (field, e))
+    proposal = {"kind": kind, "order": order, _BESIDE[kind]: beside}
+    if why:
+        proposal["why"] = why
+    if plan is not None:
+        proposal["plan"] = plan
+    read_order(proposal)
+    return proposal
+
+
+def entry_order(pair, entry, stop, take_profit, qty, max_hold_minutes, filters, why="", plan=None):
+    """An entry Proposal: an all-or-nothing buy limit, then a maker take-profit and a market-trigger stop."""
+    numbers = {"entry": entry, "stop": stop, "take_profit": take_profit, "qty": qty}
+    return _build("entry", pair, numbers, max_hold_minutes, filters, why, plan)
+
+
+def flatten_order(pair, qty, cancel_order_list_id, filters, why=""):
+    """A Flatten Proposal: cancel the exit legs (null when none are left), then sell what is held at the market."""
+    return _build("flatten", pair, {"qty": qty}, cancel_order_list_id, filters, why)
+# --- end shared: order-list ---
+
+
+# --- shared: clock ---
+import datetime
+import re
+import time
+
+_EPOCH = datetime.datetime(1970, 1, 1)
+_MINUTE_MS = 60_000
+_DAY_MS = 86_400_000
+_US_RULE_SINCE = "2007-03-11"  # the first day of the current US daylight-saving rule
+_MOMENT = re.compile(r"(\d{4}-\d{2}-\d{2})[T ](\d{2}:\d{2})(:\d{2})?(Z|[+-]\d{2}:\d{2}| NY)?", re.ASCII)
+
+
+def _to_ms(utc):
+    return (utc - _EPOCH) // datetime.timedelta(milliseconds=1)
+
+
+def _sunday(year, month, nth):
+    first = datetime.datetime(year, month, 1)
+    return first + datetime.timedelta(days=(6 - first.weekday()) % 7 + 7 * (nth - 1))
+
+
+def _new_york_offset(utc):
+    """Hours from UTC in New York: daylight time from 2:00 a.m. on the second Sunday in March
+    to 2:00 a.m. on the first Sunday in November."""
+    start = _sunday(utc.year, 3, 2) + datetime.timedelta(hours=7)   # 2:00 a.m. standard time
+    end = _sunday(utc.year, 11, 1) + datetime.timedelta(hours=6)    # 2:00 a.m. daylight time
+    return -4 if start <= utc < end else -5
+
+
+def _new_york_to_ms(local, text):
+    if local.strftime("%Y-%m-%d") < _US_RULE_SINCE:
+        raise BlockError("%s is before %s, when the current US daylight-saving rule began" % (text, _US_RULE_SINCE))
+    found = [utc for off, utc in ((off, local - datetime.timedelta(hours=off)) for off in (-4, -5))
+             if _new_york_offset(utc) == off]
+    if len(found) != 1:
+        raise BlockError("%s %s when New York changes its clocks: give the time in UTC, with Z"
+                         % (text, "happens twice" if found else "does not exist"))
+    return _to_ms(found[0])
+
+
+def now_ms():
+    """The current moment. Only main() calls it; everything below takes the moment as an argument."""
+    return int(time.time() * 1000)
+
+
+def parse_moment(text):
+    """A typed date and time that says its zone (Z, +HH:MM or NY) -> Unix milliseconds in UTC."""
+    m = _MOMENT.fullmatch(text.strip()) if isinstance(text, str) else None
+    if not m:
+        raise BlockError('not a moment: %r (write "2026-12-22 15:15Z" or "2026-12-22 10:15 NY")' % (text,))
+    day, minute, second, zone = m.groups()
+    if not zone:
+        raise BlockError("%s has no time zone: add Z for UTC, or NY for New York time" % text.strip())
+    try:
+        local = datetime.datetime.strptime(day + minute + (second or ":00"), "%Y-%m-%d%H:%M:%S")
+    except ValueError:
+        raise BlockError("no such date or time: %s" % text.strip())
+    if zone == " NY":
+        return _new_york_to_ms(local, text.strip())
+    if zone == "Z":
+        return _to_ms(local)
+    hours, minutes = int(zone[1:3]), int(zone[4:6])
+    if hours > 23 or minutes > 59:
+        raise BlockError("no such time zone: %s" % text.strip())
+    ahead = (hours * 60 + minutes) * _MINUTE_MS
+    return _to_ms(local) - (ahead if zone[0] == "+" else -ahead)
+
+
+def iso(ms):
+    """A moment as people see it: 2026-12-22T15:15:00Z."""
+    try:
+        return (_EPOCH + datetime.timedelta(milliseconds=ms)).strftime("%Y-%m-%dT%H:%M:%SZ")
+    except (OverflowError, TypeError):
+        raise BlockError("not a moment in Unix milliseconds: %r" % (ms,))
+
+
+def trading_day(ms):
+    """The Trading Day (UTC date) a moment falls in."""
+    return iso(ms)[:10]
+
+
+def day_span(day):
+    """(start_ms, end_ms) of a Trading Day; end_ms is the next day's midnight UTC."""
+    try:
+        if not isinstance(day, str) or not re.fullmatch(r"\d{4}-\d{2}-\d{2}", day, re.ASCII):
+            raise ValueError
+        start = _to_ms(datetime.datetime.strptime(day, "%Y-%m-%d"))
+    except ValueError:
+        raise BlockError("not a date: %r (write YYYY-MM-DD)" % (day,))
+    return start, start + _DAY_MS
+
+
+def opening_range(day):
+    """(start_ms, end_ms) of the day's Opening Range, 09:30 to 09:45 New York time, or None on a
+    weekend. A bar belongs to it when start_ms <= open_ms < end_ms."""
+    midnight = _EPOCH + datetime.timedelta(milliseconds=day_span(day)[0])
+    start = _new_york_to_ms(midnight + datetime.timedelta(hours=9, minutes=30), day)
+    return None if midnight.weekday() >= 5 else (start, start + 15 * _MINUTE_MS)
+
+
+def minute_of_day(ms):
+    """Minutes since midnight UTC, 0 to 1439."""
+    return ms // _MINUTE_MS % 1440
+
+
+def parse_hhmm(text):
+    """A UTC time of day, HH:MM -> minutes since midnight."""
+    m = re.fullmatch(r"([01]\d|2[0-3]):([0-5]\d)", text, re.ASCII) if isinstance(text, str) else None
+    if not m:
+        raise BlockError("not a UTC time of day: %r (write HH:MM)" % (text,))
+    return int(m.group(1)) * 60 + int(m.group(2))
+# --- end shared: clock ---
+
+
+# --- shared: dns ---
+import socket
+import urllib.error
+
+
+def is_dns_failure(exc):
+    """True when a network error means the host's name could not be looked up."""
+    return isinstance(exc, socket.gaierror) or (isinstance(exc, urllib.error.URLError)
+                                                and isinstance(exc.reason, socket.gaierror))
+
+
+def dns_message(host):
+    return "can't resolve %s: your DNS is blocking it, see the README (Network)" % host
+# --- end shared: dns ---
+
+
+# --- shared: market-data ---
+import gzip
+import http.client
+import json
+import os
+import time
+import urllib.error
+import urllib.parse
+import urllib.request
+
+MARKET_HOST = "data-api.binance.vision"
+_READERS = {  # every endpoint, and the reader that reads it
+    "/api/v3/klines": "fetch_klines",
+    "/api/v3/exchangeInfo": "fetch_pairs",
+    "/api/v3/ticker/24hr": "fetch_24hr",
+    "/api/v3/ticker/price": "fetch_prices",
+    "/api/v3/ticker/bookTicker": "fetch_book",
+}
+_KLINE_PAGE = 1000
+_KLINE_MS = {"5m": 300_000, "1d": 86_400_000}  # the intervals asked for, and their length
+
+
+def _request_weight(path, params):
+    """Binance's published weight of one request (2026-12-24)."""
+    if path not in _READERS:
+        raise BlockError("not a market-data endpoint: %s" % path)
+    if path == "/api/v3/klines":
+        return 2
+    if path == "/api/v3/exchangeInfo":
+        return 20
+    if "symbol" in params:
+        return 2
+    if path == "/api/v3/ticker/24hr":
+        asked = len(params["symbols"]) if "symbols" in params else 101
+        return 2 if asked <= 20 else 40 if asked <= 100 else 80
+    return 4
+
+
+def _unreadable(path):
+    return BlockError("Binance sent an answer %s can't read" % _READERS[path])
+
+
+class HttpSource(object):
+    """Live answers from Binance's keyless market-data host, inside its request weights."""
+
+    def __init__(self, urlopen=urllib.request.urlopen, sleep=time.sleep):
+        self.used_weight = 0        # of every call answered
+        self._urlopen, self._sleep = urlopen, sleep
+        self._minute_weight = 0     # Binance's own count for the current minute
+        self._minute_limit = 6000   # until an exchangeInfo says otherwise
+
+    def get(self, path, params):
+        weight = _request_weight(path, params)
+        if self._minute_weight + weight > self._minute_limit:
+            self._sleep(60)
+            self._minute_weight = 0
+        query = {k: json.dumps(v, separators=(",", ":")) if isinstance(v, list) else v for k, v in params.items()}
+        body, headers = self._send(path, "https://%s%s?%s" % (MARKET_HOST, path, urllib.parse.urlencode(query)))
+        self.used_weight += weight
+        used = str(headers.get("X-MBX-USED-WEIGHT-1M") or "")
+        self._minute_weight = int(used) if used.isdigit() else self._minute_weight + weight
+        try:
+            answer = load_json(body)
+        except BlockError:
+            raise _unreadable(path)
+        if path == "/api/v3/exchangeInfo":
+            self._read_limit(path, answer)
+        return answer
+
+    def _read_limit(self, path, answer):
+        try:
+            for rule in answer.get("rateLimits", []):
+                if (rule["rateLimitType"], rule["interval"], rule["intervalNum"]) == ("REQUEST_WEIGHT", "MINUTE", 1):
+                    self._minute_limit = int(rule["limit"])
+        except (AttributeError, KeyError, TypeError, ValueError):
+            raise _unreadable(path)
+
+    def _send(self, path, url):
+        """(body, headers), after at most one wait for a 429 and one retry of a dropped connection."""
+        slowed = dropped = False
+        while True:
+            try:
+                with self._urlopen(urllib.request.Request(url), timeout=20) as answer:
+                    return answer.read(), answer.headers
+            except urllib.error.HTTPError as e:
+                with e:
+                    told = str(e.headers.get("Retry-After") or "")
+                    wait = int(told) if told.isdigit() else 60
+                    if e.code == 418:
+                        raise BlockError("Binance has blocked this IP for %s s" % (told or "an unknown number of"))
+                    if e.code == 429:
+                        if slowed or wait > 60:
+                            raise BlockError("Binance asked us to slow down: try again in %d s" % wait)
+                        slowed = True
+                        self._sleep(wait)
+                        continue
+                    if e.code < 500:
+                        raise BlockError("Binance refused %s: %s" % (path, self._refusal(e)))
+                    reason = "HTTP %d" % e.code
+            except (OSError, http.client.HTTPException) as e:
+                if is_dns_failure(e):
+                    raise BlockError(dns_message(MARKET_HOST))
+                reason = str(getattr(e, "reason", None) or e) or type(e).__name__
+            if dropped:
+                raise BlockError("can't reach %s: %s" % (MARKET_HOST, reason))
+            dropped = True
+            self._sleep(1)
+
+    @staticmethod
+    def _refusal(error):
+        try:
+            said = load_json(error.read())
+            return "%s (code %s)" % (said["msg"], said["code"])
+        except (BlockError, KeyError, TypeError, OSError, http.client.HTTPException):
+            return "HTTP %d" % error.code
+
+
+class FixtureSource(object):
+    """Answers from a folder of recorded Binance answers. Never goes online."""
+
+    def __init__(self, folder):
+        self.used_weight = 0
+        self._folder = folder
+
+    def get(self, path, params):
+        weight = _request_weight(path, params)
+        answer = self._klines(params) if path == "/api/v3/klines" else self._snapshot(path, params)
+        self.used_weight += weight
+        return answer
+
+    def _missing(self, what):
+        return BlockError("no fixture for %s in %s" % (what, self._folder))
+
+    def _load(self, name):
+        """(the recorded answer, the file it came from)."""
+        for file_name, opener in ((name + ".json", open), (name + ".json.gz", gzip.open)):
+            path = os.path.join(self._folder, file_name)
+            if os.path.isfile(path):
+                try:
+                    with opener(path, "rb") as fh:
+                        return load_json(fh.read()), path
+                except (OSError, EOFError, BlockError) as e:
+                    raise BlockError("can't read the fixture %s: %s" % (path, e))
+        raise self._missing(name)
+
+    def _klines(self, params):
+        """The rows Binance would send for this request, from the one recorded span."""
+        name = "klines-%s-%s" % (params.get("symbol"), params.get("interval"))
+        doc, path = self._load(name)
+        try:
+            first, end, rows = doc["start_ms"], doc["end_ms"], doc["klines"]
+        except (KeyError, TypeError):
+            raise BlockError("the fixture %s has no start_ms, end_ms and klines" % path)
+        start, last = params.get("startTime"), params.get("endTime")
+        if start is None or last is None or start < first or last >= end:
+            raise BlockError("the fixture %s holds %s to %s, not the %s to %s asked for"
+                             % (path, first, end - 1, start, last))
+        return [row for row in rows if start <= row[0] <= last][:params.get("limit", 500)]
+
+    def _snapshot(self, path, params):
+        """An all-Pairs answer, cut to the Pairs asked for."""
+        name = path[len("/api/v3/"):].replace("/", "-")
+        doc, file_path = self._load(name)
+        wanted = [params["symbol"]] if "symbol" in params else params.get("symbols")
+        if wanted is None:
+            return doc
+        info = path == "/api/v3/exchangeInfo"
+        try:
+            by_pair = {item["symbol"]: item for item in (doc["symbols"] if info else doc)}
+        except (KeyError, TypeError):
+            raise BlockError("the fixture %s is not a Binance answer" % file_path)
+        for pair in wanted:
+            if pair not in by_pair:
+                raise self._missing("%s %s" % (name, pair))
+        found = [by_pair[pair] for pair in wanted]
+        if info:
+            return dict(doc, symbols=found)
+        return found[0] if "symbol" in params else found
+
+
+def fetch_klines(source, pair, interval, start_ms, end_ms):
+    """Raw kline rows with open time in [start_ms, end_ms), oldest first. closed_bars() checks them."""
+    path = "/api/v3/klines"
+    if interval not in _KLINE_MS:
+        raise BlockError("no such kline interval: %r (5m or 1d)" % (interval,))
+    rows = []
+    while start_ms < end_ms:
+        page = source.get(path, {"symbol": pair, "interval": interval, "startTime": start_ms,
+                                 "endTime": end_ms - 1, "limit": _KLINE_PAGE})
+        if not isinstance(page, list):
+            raise _unreadable(path)
+        rows.extend(page)
+        if len(page) < _KLINE_PAGE:
+            break
+        newest = page[-1][0] if isinstance(page[-1], list) and page[-1] else None
+        if type(newest) is not int or newest < start_ms:
+            raise _unreadable(path)
+        start_ms = newest + _KLINE_MS[interval]
+    return rows
+
+
+def _by_pair(source, path, pairs, read):
+    """{pair: read(item)} from one request for the named Pairs, or for all of them."""
+    answer = source.get(path, {} if pairs is None else {"symbols": list(pairs)})
+    if path == "/api/v3/exchangeInfo" and isinstance(answer, dict):
+        answer = answer.get("symbols")
+    if not isinstance(answer, list):
+        raise _unreadable(path)
+    out = {}
+    for item in answer:
+        if not isinstance(item, dict) or not isinstance(item.get("symbol"), str):
+            raise _unreadable(path)
+        out[item["symbol"]] = _read_fields(path, item["symbol"], item, read)
+    for pair in pairs or ():
+        if pair not in out:
+            raise BlockError("Binance sent nothing for %s" % pair)
+    return out
+
+
+def _read_fields(path, pair, item, read):
+    try:
+        return read(item)
+    except KeyError as e:
+        raise BlockError("%s: Binance sent no %s" % (pair, e.args[0]))
+    except BlockError as e:
+        raise BlockError("%s: %s" % (pair, e))
+    except (AttributeError, TypeError):
+        raise BlockError("%s: %s" % (pair, _unreadable(path)))
+
+
+def _typed(item, key, kind):
+    if type(item[key]) is not kind:
+        raise BlockError("%s is %r" % (key, item[key]))
+    return item[key]
+
+
+def _read_pair(item):
+    venue = {f["filterType"]: f for f in item["filters"]}
+    price, lot, notional = venue["PRICE_FILTER"], venue["LOT_SIZE"], venue["NOTIONAL"]
+    max_qty = parse_decimal(lot["maxQty"])
+    market_max = parse_decimal(venue.get("MARKET_LOT_SIZE", {}).get("maxQty", 0))
+    return {"status": _typed(item, "status", str), "opo_allowed": _typed(item, "opoAllowed", bool),
+            "base": _typed(item, "baseAsset", str), "quote": _typed(item, "quoteAsset", str),
+            "filters": {"tick": parse_decimal(price["tickSize"]), "step": parse_decimal(lot["stepSize"]),
+                        "min_qty": parse_decimal(lot["minQty"]),
+                        "max_qty": min(max_qty, market_max) if market_max else max_qty,
+                        "min_notional": parse_decimal(notional["minNotional"])},
+            "venue_filters": venue}
+
+
+def fetch_pairs(source, pairs=None):
+    """{pair: status, opo_allowed, base, quote, filters, venue_filters} from exchangeInfo."""
+    return _by_pair(source, "/api/v3/exchangeInfo", pairs, _read_pair)
+
+
+def fetch_24hr(source, pairs=None):
+    """{pair: last, change_pct, quote_volume, close_ms} over the last 24 hours."""
+    return _by_pair(source, "/api/v3/ticker/24hr", pairs, lambda item: {
+        "last": parse_decimal(item["lastPrice"]), "change_pct": parse_decimal(item["priceChangePercent"]),
+        "quote_volume": parse_decimal(item["quoteVolume"]), "close_ms": _typed(item, "closeTime", int)})
+
+
+def fetch_prices(source, pairs=None):
+    """{pair: last price}."""
+    return _by_pair(source, "/api/v3/ticker/price", pairs, lambda item: parse_decimal(item["price"]))
+
+
+def fetch_book(source, pair):
+    """The best bid and ask, with their quantities."""
+    path = "/api/v3/ticker/bookTicker"
+    return _read_fields(path, pair, source.get(path, {"symbol": pair}), lambda item: {
+        "bid": parse_decimal(item["bidPrice"]), "bid_qty": parse_decimal(item["bidQty"]),
+        "ask": parse_decimal(item["askPrice"]), "ask_qty": parse_decimal(item["askQty"])})
+# --- end shared: market-data ---
+
+
+DEFAULTS = {"budget": None, "cash_buffer_pct": 10, "max_position_pct": 75, "max_order_usdt": 4000, "min_order_usdt": 5,
+            "max_loss_per_trade_usdt": 50, "min_reward_risk": 1, "taker_fee_pct": Decimal("0.10"),
+            "maker_fee_pct": Decimal("0.10"), "slippage_pct": Decimal("0.05"), "entry_buffer_pct": Decimal("0.05"),
+            "blocked": [], "paper": True}
+COSTS = ("taker_fee_pct", "maker_fee_pct", "slippage_pct", "entry_buffer_pct")
+SETUPS = {"orb": "Opening Range breakout", "level": "close above your level"}
+LIMITS = {"max_loss": "max loss", "max_position": "position", "max_order": "max order", "cash": "cash",
+          "max_qty": "Binance market-sell"}
+FAILURES = {"entry_min_qty": "the buy is under the smallest quantity",
+            "entry_max_qty": "the buy is over the largest quantity",
+            "entry_min_notional": "the buy is under the smallest order value",
+            "exit_min_qty": "the exits would sell too close to the smallest quantity",
+            "exit_min_notional": "the stop would sell too close to the smallest order value"}
+NOTE = "A stop is a plan, not a guarantee: a gap or a fast market can fill past it."
 
 
 class SizeError(Exception):
     pass
 
 
-# ---------------------------------------------------------------- time (New York, no tz files)
-
-def _nth_sunday(year, month, n):
-    d = datetime.date(year, month, 1)
-    d += datetime.timedelta(days=(6 - d.weekday()) % 7)
-    return d + datetime.timedelta(weeks=n - 1)
+def plain(number):
+    """A Decimal String without padding zeros."""
+    return decimal_string(number.normalize())
 
 
-def eastern_offset(utc):
-    """Hours from UTC for New York: -4 in daylight time, -5 otherwise.
-    DST runs from 2:00 a.m. on the second Sunday of March to 2:00 a.m. on the
-    first Sunday of November (US rule since 2007)."""
-    y = utc.year
-    start = datetime.datetime.combine(_nth_sunday(y, 3, 2), datetime.time(7, 0))   # 2:00 EST
-    end = datetime.datetime.combine(_nth_sunday(y, 11, 1), datetime.time(6, 0))    # 2:00 EDT
-    naive = utc.replace(tzinfo=None)
-    return -4 if start <= naive < end else -5
+def ratio_string(ratio):
+    """Reward-to-risk to 4 places, rounded down so it never looks better than it is."""
+    return decimal_string(ratio.quantize(Decimal("0.0001"), rounding=ROUND_FLOOR))
 
 
-def to_eastern(utc):
-    return utc.replace(tzinfo=None) + datetime.timedelta(hours=eastern_offset(utc))
+# ---------------------------------------------------------------- what was typed, and the files
 
-
-def eastern_to_utc(local):
-    for off in (-4, -5):
-        utc = local - datetime.timedelta(hours=off)
-        if eastern_offset(utc) == off:
-            return utc
-    return local + datetime.timedelta(hours=5)
-
-
-def parse_now(text):
-    """ISO time -> naive UTC. A time without an offset is taken as New York time."""
-    if not text:
-        return datetime.datetime.now(datetime.timezone.utc).replace(microsecond=0, tzinfo=None)
-    t = text.strip().replace("Z", "+00:00")
+def read_number(value, what):
     try:
-        dt = datetime.datetime.fromisoformat(t)
-    except ValueError:
-        raise SizeError("--now wants a time like \"2026-10-19 10:15\" (New York) or ...Z (UTC)")
-    if dt.tzinfo is None:
-        return eastern_to_utc(dt)
-    return (dt - dt.utcoffset()).replace(tzinfo=None)
+        number = parse_decimal(value)
+    except BlockError as e:
+        raise SizeError("%s: %s" % (what, e))
+    if number and abs(number.adjusted()) > 15:
+        raise SizeError("%s is out of range: %s" % (what, value))
+    return number
 
 
-def parse_utc(text):
-    """"2026-10-19T14:52:13Z" -> naive UTC, or None."""
-    if not text:
-        return None
-    try:
-        dt = datetime.datetime.fromisoformat(str(text).strip().replace("Z", "+00:00"))
-    except ValueError:
-        return None
-    if dt.tzinfo is not None:
-        dt = (dt - dt.utcoffset()).replace(tzinfo=None)
-    return dt
+def read_above_zero(value, what):
+    number = read_number(value, what)
+    if number <= 0:
+        raise SizeError("%s must be above 0" % what)
+    return number
 
 
-def utc_iso(now_utc=None):
-    now_utc = now_utc or datetime.datetime.now(datetime.timezone.utc).replace(tzinfo=None)
-    return now_utc.replace(microsecond=0).strftime("%Y-%m-%dT%H:%M:%SZ")
-
-
-# ---------------------------------------------------------------- inputs
-
-def read_json(path, what):
+def read_file(path):
+    """A JSON file under trader/ -> a dict."""
     try:
         with open(path, encoding="utf-8") as fh:
-            return json.load(fh)
-    except FileNotFoundError:
-        raise SizeError("no %s at %s" % (what, path))
-    except json.JSONDecodeError as e:
-        raise SizeError("%s is not valid JSON: %s" % (path, e))
-
-
-def load_config(path):
-    cfg = dict(DEFAULTS)
-    if path and os.path.exists(path):
-        cfg.update(read_json(path, "config"))
-    return cfg
-
-
-def _f(x):
-    try:
-        return float(x)
-    except (TypeError, ValueError):
-        return None
-
-
-def parse_weights(data):
-    """Accept a weights file, a {ticker: weight} dict or a list of rows.
-
-    Returns [{"ticker", "name", "weight"}] with weight as a float."""
-    if isinstance(data, dict) and "weights" in data:
-        data = data["weights"]
-    rows = []
-    if isinstance(data, dict):
-        for t, w in data.items():
-            rows.append({"ticker": t, "name": "", "weight": w})
-    elif isinstance(data, list):
-        for i, r in enumerate(data):
-            if not isinstance(r, dict):
-                raise SizeError("weights[%d] is not an object" % i)
-            t = r.get("ticker") or r.get("symbol")
-            w = r.get("weight", r.get("weight_pct", r.get("pct")))
-            if not t or w is None:
-                raise SizeError("weights[%d] needs a ticker and a weight" % i)
-            rows.append({"ticker": t, "name": r.get("name", ""), "weight": w})
-    else:
-        raise SizeError("weights must be a list or an object")
-    out = []
-    for r in rows:
-        try:
-            w = float(r["weight"])
-        except (TypeError, ValueError):
-            raise SizeError("weight for %s is not a number: %r" % (r["ticker"], r["weight"]))
-        out.append({"ticker": str(r["ticker"]).strip().upper(), "name": r["name"] or "", "weight": w})
-    return out
-
-
-def weights_from_arg(text):
-    """AAPL=22.04,AXP=17.14 -> {ticker: weight}"""
-    out = {}
-    for part in text.split(","):
-        part = part.strip()
-        if not part:
-            continue
-        if "=" not in part:
-            raise SizeError("--weights wants TICKER=WEIGHT pairs, got %r" % part)
-        t, w = part.split("=", 1)
-        out[t.strip().upper()] = w.strip()
-    return out
-
-
-def load_prices(path):
-    if not path:
-        return {}
-    data = read_json(path, "prices")
-    prices = data.get("prices", data) if isinstance(data, dict) else {}
-    out = {}
-    for t, p in prices.items():
-        try:
-            out[str(t).upper()] = float(p)
-        except (TypeError, ValueError):
-            continue
-    return out
-
-
-def price_time(doc, sym):
-    """When this symbol's price is from: the quote's own time (detail[sym].time), else when it
-    was fetched (detail[sym].fetched), else the file's as_of."""
-    det = ((doc or {}).get("detail") or {}).get(sym) or {}
-    for key in ("time", "fetched"):
-        t = parse_utc(det.get(key))
-        if t:
-            return t
-    return parse_utc((doc or {}).get("as_of"))
-
-
-def fresh_price(doc, sym, now_utc, minutes=FRESH_MINUTES):
-    """(price, fetched_utc, fresh) for sym from a prices.json doc, or (None, None, False)."""
+            doc = load_json(fh.read())
+    except (OSError, UnicodeDecodeError, BlockError) as e:
+        raise SizeError("can't read %s: %s" % (path, e))
     if not isinstance(doc, dict):
-        return None, None, False
-    p = _f((doc.get("prices") or {}).get(sym))
-    if p is None or p <= 0:
-        return None, None, False
-    t = price_time(doc, sym)
-    if t is None:
-        return p, None, False
-    age = (now_utc - t).total_seconds()
-    return p, t, -60 <= age <= minutes * 60
+        raise SizeError("can't read %s: it is not a JSON object" % path)
+    return doc
 
 
-# ---------------------------------------------------------------- money helpers
-
-def round_cent(x):
-    """Round a price to the cent (half up)."""
-    return math.floor(float(x) * 100 + 0.5 + EPS) / 100.0
-
-
-def shares_for(usd, per_share):
-    """Whole shares that fit in usd at per_share, in exact integer cents."""
-    u, p = int(round(float(usd) * 100)), int(round(float(per_share) * 100))
-    if p <= 0 or u <= 0:
-        return 0
-    return u // p
-
-
-def _price(x):
-    """358.32 -> "358.32": Alpaca wants prices as strings."""
-    return "%.2f" % round_cent(x)
-
-
-def _num(x):
-    """1250 -> "1250", 1118.13 -> "1118.13" (Alpaca wants these as strings)."""
-    x = round(float(x), 2)
-    if abs(x - round(x)) < 0.005:
-        return str(int(round(x)))
-    return "%.2f" % x
+def read_config(path, typed_budget):
+    config = dict(DEFAULTS)
+    if os.path.exists(path):
+        doc = read_file(path)
+        config.update((key, doc[key]) for key in DEFAULTS if key in doc)
+    if typed_budget is not None:
+        config["budget"] = read_above_zero(typed_budget, "--budget")
+    elif config["budget"] is None:
+        raise SizeError("no budget: set \"budget\" in %s, or give --budget" % path)
+    for key in ("budget", "max_position_pct", "max_order_usdt", "min_order_usdt", "max_loss_per_trade_usdt"):
+        config[key] = read_above_zero(config[key], "%s in %s" % (key, path))
+    for key in COSTS + ("cash_buffer_pct", "min_reward_risk"):
+        config[key] = read_number(config[key], "%s in %s" % (key, path))
+    if not 0 <= config["cash_buffer_pct"] < 100:
+        raise SizeError("cash_buffer_pct in %s must be at least 0 and below 100" % path)
+    if config["max_position_pct"] > 100:
+        raise SizeError("max_position_pct in %s must be at most 100" % path)
+    blocked = config["blocked"]
+    if not isinstance(blocked, list) or not all(isinstance(pair, str) for pair in blocked):
+        raise SizeError("blocked in %s must be a list of Pairs" % path)
+    if type(config["paper"]) is not bool:
+        raise SizeError("paper in %s must be true or false" % path)
+    return config
 
 
-def money(x):
-    x = float(x)
-    if abs(x - round(x)) < 0.005:
-        return "$" + "{:,.0f}".format(round(x))
-    return "$" + "{:,.2f}".format(x)
+def is_pair(value):
+    return isinstance(value, str) and re.fullmatch(r"[A-Z0-9]+USDT", value) is not None
 
 
-# ---------------------------------------------------------------- plan mode (the default)
-
-def size_trade(plan, cfg, budget=None, limit=None, price=None, cash=None, today=None):
-    """Pure function: one plan + your rules -> the sizing (a dict). qty may be 0.
-
-    limit  the limit price for a limit order (None = market)
-    price  a FRESH latest price; a market order is sized at the higher of it and the plan's entry
-    cash   the cash in trader/portfolio.json, if there is one
-    today  New York date (YYYY-MM-DD); a plan for another day is refused"""
-    c = dict(DEFAULTS)
-    c.update(cfg or {})
-    if not isinstance(plan, dict):
-        raise SizeError("the plan is not a JSON object")
-    sym = str(plan.get("symbol") or "").strip().upper()
-    if not sym:
-        raise SizeError("the plan has no symbol (run trader-exit)")
-    side = str(plan.get("side") or "buy").strip().lower()
-    if side != "buy":
-        raise SizeError("this pack sizes long (buy) day trades only; the plan says %r" % side)
-    if today and plan.get("date") and str(plan["date"]) != today:
-        raise SizeError("the plan is for %s and today is %s in New York: make a new plan with trader-exit"
-                        % (plan["date"], today))
-    entry_plan, stop, target = _f(plan.get("entry")), _f(plan.get("stop")), _f(plan.get("target"))
-    for name, v in (("entry", entry_plan), ("stop", stop), ("target", target)):
-        if v is None or v <= 0:
-            raise SizeError("the plan needs a positive %s (run trader-exit); a bracket order needs entry, "
-                            "stop and target" % name)
-    blocked = {str(b).upper() for b in (c.get("blocked") or [])}
-    if sym in blocked:
-        raise SizeError("%s is on your blocked list" % sym)
-
-    budget = float(budget if budget is not None else (c.get("budget") or 0))
-    if budget <= 0:
-        raise SizeError("no budget: pass --budget or set \"budget\" in trader/config.json")
-    buf_pct = float(c.get("cash_buffer_pct") or 0)
-    if not 0 <= buf_pct < 100:
-        raise SizeError("cash_buffer_pct must be between 0 and 100")
-
-    if limit is not None:
-        ref, ref_from = round_cent(limit), "limit"
-    elif price is not None and round_cent(price) > round_cent(entry_plan):
-        ref, ref_from = round_cent(price), "price"
-    else:
-        ref, ref_from = round_cent(entry_plan), "plan"
-    stop, target = round_cent(stop), round_cent(target)
-    if stop >= ref:
-        raise SizeError("the stop %s is not below the entry %s; a long trade needs its stop underneath"
-                        % (_price(stop), _price(ref)))
-    if target <= ref:
-        raise SizeError("the target %s is not above the entry %s: the move has already happened. "
-                        "Skip it or make a new plan with trader-exit" % (_price(target), _price(ref)))
-    risk_c = int(round((ref - stop) * 100))
-    reward_c = int(round((target - ref) * 100))
-    risk = risk_c / 100.0
-
-    cash_buffer = round(budget * buf_pct / 100.0, 2)
-    available = budget - cash_buffer
-    cash_note = "budget %s minus the %s cash buffer" % (money(budget), money(cash_buffer))
-    if cash is not None and cash - cash_buffer < available - 0.005:
-        available = cash - cash_buffer
-        cash_note = "cash %s in trader/portfolio.json minus the %s buffer" % (money(cash), money(cash_buffer))
-    available = max(round(available, 2), 0.0)
-
-    limits = []
-    max_loss = _f(c.get("max_loss_per_trade_usdt"))
-    if max_loss:
-        limits.append({"name": "max loss", "usd": max_loss, "per": risk, "shares": shares_for(max_loss, risk),
-                       "how": "%s max loss / %s risk a share" % (money(max_loss), _price(risk))})
-    cap_pct = _f(c.get("max_position_pct"))
-    if cap_pct:
-        cap = round(budget * cap_pct / 100.0, 2)
-        limits.append({"name": "position cap", "usd": cap, "per": ref, "shares": shares_for(cap, ref),
-                       "how": "%s%% of %s = %s / %s" % (_num(cap_pct), money(budget), money(cap), _price(ref))})
-    max_order = _f(c.get("max_order_usdt"))
-    if max_order:
-        limits.append({"name": "max order", "usd": max_order, "per": ref, "shares": shares_for(max_order, ref),
-                       "how": "%s / %s" % (money(max_order), _price(ref))})
-    limits.append({"name": "cash", "usd": available, "per": ref, "shares": shares_for(available, ref),
-                   "how": "%s = %s / %s" % (cash_note, money(available), _price(ref))})
-
-    qty = max(0, min(l["shares"] for l in limits))
-    bound = [l["name"] for l in limits if l["shares"] == qty]
-    for l in limits:
-        l["binds"] = l["name"] == bound[0]
-    cost = round(qty * ref, 2)
-    loss = round(qty * risk_c / 100.0, 2)
-    refusal = None
-    if qty == 0:
-        if bound[0] == "max loss":
-            refusal = ("one share risks %s (entry %s minus stop %s), more than your %s max loss per trade. "
-                       "No order. Skip this trade, or plan a closer stop with trader-exit."
-                       % (money(risk), _price(ref), _price(stop), money(max_loss)))
-        else:
-            refusal = ("one share of %s costs %s, more than your %s limit (%s). No order."
-                       % (sym, money(ref), bound[0], limits[[l["name"] for l in limits].index(bound[0])]["how"]))
-    elif _f(c.get("min_reward_risk")) and reward_c < _f(c["min_reward_risk"]) * risk_c - EPS:
-        refusal = ("reward:risk %.2f (target %s, entry %s, stop %s) is under your minimum %s, so trader-risk "
-                   "would block it. No order. Skip it, or make a new plan with trader-exit."
-                   % (reward_c / float(risk_c), _price(target), _price(ref), _price(stop), _num(c["min_reward_risk"])))
-    elif cost < float(c.get("min_order_usdt") or 0) - 0.005:
-        refusal = ("%d share%s of %s is %s, under your %s minimum order. No order."
-                   % (qty, "" if qty == 1 else "s", sym, money(cost), money(c["min_order_usdt"])))
-    return {
-        "symbol": sym, "side": "buy", "setup": plan.get("setup", ""), "date": plan.get("date"),
-        "entry_time": plan.get("entry_time", ""), "entry_plan": round_cent(entry_plan),
-        "entry": ref, "entry_from": ref_from, "stop": stop, "target": target,
-        "risk_per_share": risk, "reward_risk": round(reward_c / float(risk_c), 2),
-        "stop_label": plan.get("stop_label", ""), "target_label": plan.get("target_label", ""),
-        "budget": budget, "cash_buffer_pct": buf_pct, "cash_buffer": cash_buffer, "cash_available": available,
-        "max_loss_per_trade_usdt": max_loss, "limits": limits, "qty": qty, "bound_by": bound[0],
-        "cost": cost, "max_loss": loss, "flat_by": plan.get("flat_by") or c.get("flat_by"),
-        "order_type": "limit" if limit is not None else "market", "refusal": refusal,
-    }
+def stored_number(doc, key, where, read):
+    """A Decimal String out of a trader/ file, never a bare JSON number."""
+    if not isinstance(doc.get(key), str):
+        raise SizeError("can't read %s: %s is %r, not a number in quotes" % (where, key, doc.get(key)))
+    return read(doc[key], "%s in %s" % (key, where))
 
 
-def bracket_order(s):
-    """The one proposed order, Alpaca place_stock_order fields (strings) plus why and plan."""
-    if s["refusal"] or s["qty"] <= 0:
-        return None
-    o = {"symbol": s["symbol"], "side": "buy", "qty": str(int(s["qty"])), "type": s["order_type"],
-         "time_in_force": "day"}
-    if s["order_type"] == "limit":
-        o["limit_price"] = _price(s["entry"])
-    setup = SETUP_WORDS.get(s["setup"], s["setup"] or "day trade")
-    why = ("%s on %s: %d shares, bound by your %s (%d x %s = %s at the stop)"
-           % (setup, s["symbol"], s["qty"], {"max loss": "%s max loss per trade" % money(s["max_loss_per_trade_usdt"] or 0),
-                                             "position cap": "position cap", "max order": "max order",
-                                             "cash": "cash after the buffer"}[s["bound_by"]],
-              s["qty"], _price(s["risk_per_share"]), money(s["max_loss"])))
-    o.update({
-        "order_class": "bracket",
-        "take_profit_limit_price": _price(s["target"]),
-        "stop_loss_stop_price": _price(s["stop"]),
-        "why": why,
-        "plan": {"entry": s["entry"], "stop": s["stop"], "target": s["target"],
-                 "risk_per_share": s["risk_per_share"], "max_loss": s["max_loss"], "setup": s["setup"],
-                 "entry_time": s["entry_time"], "flat_by": s["flat_by"]},
-    })
-    return o
+def read_plan(path, now):
+    """The exit planner's trade, for today only."""
+    today = trading_day(now)
+    if not os.path.exists(path):
+        raise SizeError("No plan at %s: run /trader-exit first." % path)
+    doc = read_file(path)
+    pair, trigger = doc.get("symbol"), doc.get("trigger")
+    if not is_pair(pair):
+        raise SizeError("can't read %s: %r is not a USDT Pair. Make a new plan with /trader-exit." % (path, pair))
+    if not isinstance(trigger, dict) or doc.get("setup") not in ("orb", "level"):
+        raise SizeError("can't read %s: make a new plan with /trader-exit" % path)
+    if doc.get("day") != today:
+        raise SizeError("the plan is for %s, not today (%s): time a new entry with /trader-entry" % (doc.get("day"), today))
+    if type(trigger.get("closed_ms")) is int and trigger["closed_ms"] > now:  # null for a price given by hand
+        raise SizeError("--now %s is before the entry triggered, at %s" % (iso(now), iso(trigger["closed_ms"])))
+    plan = {key: stored_number(doc, key, path, read_above_zero) for key in ("entry", "stop", "take_profit")}
+    return dict(plan, pair=pair, setup=doc["setup"], day=today, max_hold_minutes=doc.get("max_hold_minutes"),
+                trigger=stored_number(trigger, "price", path, read_above_zero))
 
 
-def plan_report(s, order, notes=()):
-    lines = []
-    setup = SETUP_WORDS.get(s["setup"], s["setup"] or "setup")
-    lines.append("%s buy, %s, entry %s%s" % (s["symbol"], setup, _price(s["entry_plan"]),
-                                            (" at " + s["entry_time"]) if s["entry_time"] else ""))
-    lines.append("Stop %s%s. Target %s%s." % (_price(s["stop"]), (": " + s["stop_label"]) if s["stop_label"] else "",
-                                             _price(s["target"]),
-                                             (": " + s["target_label"]) if s["target_label"] else ""))
-    for n in notes:
-        lines.append(n)
-    src = {"plan": "the plan's entry", "price": "the latest price, above the plan's entry",
-           "limit": "your limit price"}[s["entry_from"]]
-    lines.append("Sized at %s (%s). Risk %s a share (entry %s minus stop %s). Reward:risk %.2f."
-                 % (_price(s["entry"]), src, _price(s["risk_per_share"]), _price(s["entry"]), _price(s["stop"]),
-                    s["reward_risk"]))
-    lines.append("")
-    lines.append("Limits (whole shares; the smallest one wins):")
-    for l in s["limits"]:
-        lines.append("  %-13s %-58s %3d shares%s" % (l["name"], l["how"], l["shares"],
-                                                      "  <- binds" if l["binds"] else ""))
-    lines.append("")
-    if order is None:
-        lines.append("No order: " + s["refusal"])
-        lines.append("Education and tooling, not financial advice.")
-        return "\n".join(lines)
-    lines.append("Size: %d shares of %s = %s at %s. Max loss at the stop: %d x %s = %s."
-                 % (s["qty"], s["symbol"], money(s["cost"]), _price(s["entry"]), s["qty"],
-                    _price(s["risk_per_share"]), money(s["max_loss"])))
-    lines.append("A stop is an order, not a promise: in a fast market it can fill below %s." % _price(s["stop"]))
-    lines.append("")
-    lines.append("Proposed bracket order (place_stock_order arguments, nothing has been placed):")
-    how = "limit %s" % order["limit_price"] if order["type"] == "limit" else "market"
-    lines.append("  buy %s %s, %s, day, take-profit %s, stop-loss %s"
-                 % (order["qty"], order["symbol"], how, order["take_profit_limit_price"],
-                    order["stop_loss_stop_price"]))
-    if s["flat_by"]:
-        lines.append("Flat by %s New York: anything still open then gets closed (trader-alerts rings, "
-                     "trader-broker flatten)." % s["flat_by"])
-    lines.append("")
-    lines.append("Next: trader-risk checks it, then trader-broker asks you yes or no.")
-    lines.append("Education and tooling, not financial advice.")
-    return "\n".join(lines)
+def read_portfolio(path):
+    """(the cash, or None without a file; what the open positions cost, by Pair)."""
+    held = {}
+    if not os.path.exists(path):
+        return None, held
+    doc = read_file(path)
+    positions = doc.get("positions", [])
+    if not isinstance(positions, list):
+        raise SizeError("can't read %s: positions is not a list" % path)
+    for position in positions:
+        pair = position.get("symbol") if isinstance(position, dict) else None
+        if not is_pair(pair):
+            raise SizeError("can't read %s: an open position's symbol is %r, not a USDT Pair" % (path, pair))
+        held[pair] = held.get(pair, 0) + stored_number(position, "cost", "%s (%s)" % (path, pair), read_above_zero)
+    return stored_number(doc, "cash", path, read_number), held
 
 
-# ---------------------------------------------------------------- weights mode (v1)
+# ---------------------------------------------------------------- the size
 
-def normalise(rows, blocked=(), top=None):
-    """Drop blocked and non-positive weights, keep the top N, renormalise to 100."""
-    blocked = {str(b).upper() for b in (blocked or [])}
-    dropped, keep, seen = [], [], set()
-    for r in rows:
-        if r["ticker"] in seen:
-            raise SizeError("%s is listed twice in the weights" % r["ticker"])
-        seen.add(r["ticker"])
-        if r["ticker"] in blocked:
-            dropped.append({"ticker": r["ticker"], "reason": "on your blocked list"})
-        elif r["weight"] <= 0:
-            dropped.append({"ticker": r["ticker"], "reason": "weight is zero or negative"})
-        else:
-            keep.append(dict(r))
-    keep.sort(key=lambda r: -r["weight"])
-    if top:
-        for r in keep[top:]:
-            dropped.append({"ticker": r["ticker"], "reason": "outside the top %d" % top})
-        keep = keep[:top]
-    total = sum(r["weight"] for r in keep)
-    for r in keep:
-        r["source_weight"] = r["weight"]
-        r["weight"] = 100.0 * r["weight"] / total if total else 0.0
-    return keep, dropped
+def spending_limits(config, cash, held, pair):
+    """[(name, the most the buy may cost, where that comes from)]."""
+    budget = config["budget"]
+    buffer = budget * config["cash_buffer_pct"] / 100
+    position = "%s%% of the %s budget" % (plain(config["max_position_pct"]), usdt_shown(budget))
+    if pair in held:
+        position += ", less %s already held" % usdt_shown(held[pair])
+    money, source = budget - sum(held.values()), "the budget less open positions" if held else "the budget"
+    if cash is not None and cash < money:
+        money, source = cash, "your cash"
+    return [("max_position", budget * config["max_position_pct"] / 100 - held.get(pair, 0), position),
+            ("max_order", config["max_order_usdt"], "max_order_usdt"),
+            ("cash", money - buffer, "%s, %s, less the %s buffer" % (source, usdt_shown(money), usdt_shown(buffer)))]
 
 
-def allocate(rows, investable, cap):
-    """Exact (unrounded) dollars per ticker with the cap enforced.
-
-    Proportional to weight; any stock over the cap is pinned at the cap and
-    the rest of the money is shared over the others, repeated until no stock
-    is over. Returns ({ticker: dollars}, set of capped tickers)."""
-    alloc, capped = {}, set()
-    active = [r for r in rows]
-    money_left = investable
-    while active:
-        wsum = sum(r["weight"] for r in active)
-        trial = {r["ticker"]: money_left * r["weight"] / wsum for r in active}
-        over = [r for r in active if trial[r["ticker"]] > cap + EPS]
-        if not over:
-            alloc.update(trial)
-            break
-        for r in over:
-            alloc[r["ticker"]] = cap
-            capped.add(r["ticker"])
-            money_left -= cap
-        active = [r for r in active if r["ticker"] not in capped]
-        if money_left <= EPS:
-            for r in active:
-                alloc[r["ticker"]] = 0.0
-            break
-    return alloc, capped
-
-
-def round_to_unit(exact, capped, order, cap, unit):
-    """Round to whole dollars (unit 1) or cents (unit 0.01) and keep the total.
-
-    The total placed is the exact total rounded DOWN to the unit, so it never
-    spends money you do not have. Each slice is rounded to the nearest unit,
-    then the difference (usually one unit) goes to the biggest stock that is
-    not capped, then the next, never pushing anyone over the cap."""
-    def units(x):
-        return int(math.floor(x / unit + EPS))
-
-    cap_u = units(cap)
-    total_u = units(sum(exact.values()))
-    out = {}
-    for t, v in exact.items():
-        out[t] = cap_u if t in capped else int(math.floor(v / unit + 0.5 + EPS))
-    diff = total_u - sum(out.values())
-    takers = [t for t in order if t not in capped]
-    guard = 0
-    while diff != 0 and takers and guard < 100000:
-        moved = False
-        for t in takers:
-            if diff == 0:
-                break
-            if diff > 0 and out[t] + 1 <= cap_u:
-                out[t] += 1
-                diff -= 1
-                moved = True
-            elif diff < 0 and out[t] > 0:
-                out[t] -= 1
-                diff += 1
-                moved = True
-        if not moved:
-            break
-        guard += 1
-    return {t: round(u * unit, 2) for t, u in out.items()}
+def size_plan(plan, config, limits, filters):
+    """The trade at the largest quantity inside every limit, or SizeError saying why there is none.
+    "bound_by" names the limit that decided it."""
+    costs = {name: config[name] for name in COSTS}
+    limit = entry_limit(plan["trigger"], filters, costs)
+    if limit != plan["entry"]:
+        raise SizeError("the plan's entry %s is not its trigger plus the entry_buffer_pct of %s%% (%s): make a new plan "
+                        "with /trader-exit" % (plain(plan["entry"]), plain(costs["entry_buffer_pct"]), plain(limit)))
+    tightest, most, why = min(limits, key=lambda row: row[1])
+    if most <= 0:
+        raise SizeError("No Order List: nothing is left to spend under the %s limit (%s)." % (LIMITS[tightest], why))
+    trade = size(limit, plan["stop"], plan["take_profit"], filters, costs, config["max_loss_per_trade_usdt"], most)
+    if trade["bound_by"] == "max_spend":
+        trade["bound_by"] = tightest
+    sized = "%s %s, the most the %s limit allows" % (canonical(trade["qty"], filters["step"]), coin(plan["pair"]),
+                                                   LIMITS[trade["bound_by"]])
+    if trade["failures"]:
+        raise SizeError("No Order List: %s, is too small for Binance (%s)."
+                        % (sized, "; ".join(FAILURES[code] for code in trade["failures"])))
+    if trade["cost"] < config["min_order_usdt"]:
+        raise SizeError("No Order List: %s, costs %s USDT, under your min_order_usdt %s."
+                        % (sized, usdt_shown(trade["cost"]), usdt_shown(config["min_order_usdt"])))
+    if trade["reward_risk"] < config["min_reward_risk"]:
+        raise SizeError("No Order List: reward-to-risk %s, after fees and slippage, is under your min_reward_risk %s."
+                        % (ratio_string(trade["reward_risk"]), plain(config["min_reward_risk"])))
+    return trade
 
 
-def whole_shares(dollars, prices, order, cap, cash):
-    """Whole shares: floor each slice, then buy one more share at a time for the
-    stock furthest below its slice while cash lasts and the cap holds."""
-    shares = {}
-    for t in order:
-        shares[t] = int(math.floor(dollars[t] / prices[t] + EPS)) if dollars[t] > 0 else 0
-    spent = sum(shares[t] * prices[t] for t in order)
-    left = cash - spent
-    while True:
-        best, gap = None, None
-        for t in order:
-            p = prices[t]
-            if p > left + EPS or (shares[t] + 1) * p > cap + EPS:
-                continue
-            g = dollars[t] - shares[t] * p
-            if best is None or g > gap + EPS:
-                best, gap = t, g
-        if best is None:
-            break
-        shares[best] += 1
-        left -= prices[best]
-    return shares
+def coin(pair):
+    return pair[:-len("USDT")]
 
 
-def size(rows, cfg, budget=None, prices=None, whole=None, cents=False, top=None):
-    """Weights mode. Pure function: weights + rules -> the full sizing result (a dict)."""
-    budget = float(budget if budget is not None else (cfg.get("budget") or 0))
-    if budget <= 0:
-        raise SizeError("no budget: pass --budget or set \"budget\" in trader/config.json")
-    buf_pct = float(cfg.get("cash_buffer_pct", 10))
-    cap_pct = float(cfg.get("max_position_pct", 25))
-    min_order = float(cfg.get("min_order_usdt", 5) or 0)
-    if not 0 <= buf_pct < 100:
-        raise SizeError("cash_buffer_pct must be between 0 and 100")
-    if not 0 < cap_pct <= 100:
-        raise SizeError("max_position_pct must be above 0 and at most 100")
-    if whole is None:
-        whole = not cfg.get("fractional", True)
-    prices = prices or {}
-
-    keep, dropped = normalise(rows, cfg.get("blocked"), top)
-    if not keep:
-        raise SizeError("nothing to size: no weights left after the blocked list")
-
-    cash_buffer = round(budget * buf_pct / 100.0, 2)
-    investable = round(budget - cash_buffer, 2)
-    cap = round(budget * cap_pct / 100.0, 2)
-    unit = 0.01 if (cents or whole) else 1.0
-
-    if whole:
-        missing = [r["ticker"] for r in keep if not prices.get(r["ticker"])]
-        if missing:
-            raise SizeError("whole shares need a price for: %s (add them to trader/prices.json, "
-                            "e.g. with trader-alerts: alerts.py quote %s --write)"
-                            % (", ".join(missing), " ".join(missing)))
-
-    while True:
-        live = [dict(r) for r in keep]
-        tot = sum(r["source_weight"] for r in live)
-        for r in live:
-            r["weight"] = 100.0 * r["source_weight"] / tot
-        exact, capped = allocate(live, investable, cap)
-        order = [r["ticker"] for r in sorted(live, key=lambda r: -exact[r["ticker"]])]
-        dollars = round_to_unit(exact, capped, order, cap, unit)
-        shares = None
-        if whole:
-            shares = whole_shares(dollars, prices, order, cap, sum(dollars.values()))
-            dollars = {t: round(shares[t] * prices[t], 2) for t in order}
-        small = [r for r in live if dollars[r["ticker"]] < min_order - EPS]
-        if not small:
-            break
-        worst = min(small, key=lambda r: (r["source_weight"], r["ticker"]))
-        if whole and shares is not None and shares[worst["ticker"]] == 0 and prices.get(worst["ticker"], 0) > 0:
-            reason = ("one share costs $%s, more than its slice; it cannot be bought in whole shares"
-                      % _num(prices[worst["ticker"]]))
-        else:
-            reason = "its slice ($%s) is under your $%s minimum order" % (
-                _num(dollars[worst["ticker"]]), _num(min_order))
-        dropped.append({"ticker": worst["ticker"], "reason": reason})
-        keep = [r for r in keep if r["ticker"] != worst["ticker"]]
-        if not keep:
-            raise SizeError("every slice is under your minimum order; raise the budget or hold fewer stocks")
-
-    positions = []
-    for r in sorted(live, key=lambda r: -r["weight"]):
-        t = r["ticker"]
-        p = {"ticker": t, "name": r["name"], "weight": round(r["weight"], 2),
-             "source_weight": r["source_weight"], "dollars": dollars[t],
-             "capped": t in capped}
-        if prices.get(t):
-            p["price"] = prices[t]
-            p["shares"] = shares[t] if whole else round(dollars[t] / prices[t], 4)
-        positions.append(p)
-    invested = round(sum(p["dollars"] for p in positions), 2)
-    return {
-        "budget": budget, "cash_buffer_pct": buf_pct, "cash_buffer": cash_buffer,
-        "investable": investable, "max_position_pct": cap_pct, "cap": cap,
-        "min_order_usdt": min_order, "whole_shares": bool(whole),
-        "positions": positions, "invested": invested,
-        "idle": round(investable - invested, 2), "dropped": dropped,
-    }
+def propose(plan, trade, filters):
+    """The trade as one entry Proposal."""
+    figures = {name: usdt_string(trade[name]) for name in ("cost", "entry_fee", "net_risk", "net_reward")}
+    why = "%s on %s, sized by the %s limit: Net Risk %s USDT if the stop is hit" % (
+        SETUPS[plan["setup"]], plan["pair"], LIMITS[trade["bound_by"]], usdt_shown(trade["net_risk"]))
+    return entry_order(plan["pair"], plan["entry"], plan["stop"], plan["take_profit"], trade["qty"],
+                       plan["max_hold_minutes"], filters, why,
+                       dict(figures, setup=plan["setup"], day=plan["day"], bound_by=trade["bound_by"],
+                            exit_qty=canonical(trade["exit_qty"], filters["step"]),
+                            reward_risk=ratio_string(trade["reward_risk"])))
 
 
-def orders_from(result, source=""):
-    """Weights mode: proposed buy orders, one per position, in place_stock_order shape."""
-    out = []
-    for p in result["positions"]:
-        if p["dollars"] <= 0:
-            continue
-        why = "%.2f%% of the split" % p["weight"]
-        if source:
-            why = "%s, weights from %s" % (why, source)
-        if p["capped"]:
-            why += "; capped at %s%% of the %s budget" % (_num(result["max_position_pct"]), money(result["budget"]))
-        o = {"symbol": p["ticker"], "side": "buy"}
-        if result["whole_shares"]:
-            o["qty"] = str(int(p["shares"]))
-        else:
-            o["notional"] = _num(p["dollars"])
-        o.update({"type": "market", "time_in_force": "day", "why": why})
-        out.append(o)
-    return out
+# ---------------------------------------------------------------- words, and the file
+
+def describe(proposal, trade, limits, config):
+    order = read_order(proposal)
+    pair = order["pair"]
+    hours, minutes = divmod(proposal["max_hold_minutes"], 60)
+    rows = [("max_loss", config["max_loss_per_trade_usdt"], "max_loss_per_trade_usdt")] + limits
+    lines = ["Order List: %s long on Binance Spot, Trading Day %s, %s." % (
+                 pair, proposal["plan"]["day"], "paper" if config["paper"] else "LIVE, real money"),
+             "  Buy             %s %s at %s or lower, all or nothing" % (
+                 decimal_string(order["qty"]), coin(pair), decimal_string(order["entry"])),
+             "  Stop            %s  a market sell once the price gets there" % decimal_string(order["stop"]),
+             "  Take-profit     %s  a maker-only limit sell" % decimal_string(order["take_profit"]),
+             "  Max Hold        %d minutes (%dh%02d) from the entry fill" % (proposal["max_hold_minutes"], hours, minutes),
+             "  Cost            %s USDT. The exits sell %s %s, what the entry fee leaves" % (
+                 usdt_shown(trade["cost"]), proposal["plan"]["exit_qty"], coin(pair)),
+             "  Net Risk        %s USDT if the stop is hit, after fees and slippage" % usdt_shown(trade["net_risk"]),
+             "  Net Reward      %s USDT if the take-profit fills, after fees" % usdt_shown(trade["net_reward"]),
+             "  Reward-to-risk  %s" % proposal["plan"]["reward_risk"],
+             "Limits, in USDT:"]
+    for name, most, why in rows:
+        lines.append("  %-10s %10s  %s%s" % (LIMITS[name].capitalize(), usdt_shown(most), why,
+                                             "  <- decides the size" if name == trade["bound_by"] else ""))
+    if trade["bound_by"] == "max_qty":
+        lines.append("  The %s limit decides the size." % LIMITS["max_qty"])
+    return lines + [NOTE]
 
 
-def report(result, orders, source=""):
-    """Weights mode table."""
-    r = result
-    lines = []
-    if source:
-        lines.append("Weights from: %s" % source)
-    lines.append("Budget %s, cash buffer %s%% = %s, investing %s, cap %s%% = %s per stock"
-                 % (money(r["budget"]), _num(r["cash_buffer_pct"]), money(r["cash_buffer"]),
-                    money(r["investable"]), _num(r["max_position_pct"]), money(r["cap"])))
-    lines.append("")
-    has_price = any("price" in p for p in r["positions"])
-    head = "%-7s %-22s %8s %11s" % ("ticker", "name", "weight", "dollars")
-    if has_price:
-        head += " %10s %10s" % ("price", "shares")
-    lines.append(head + "  note")
-    for p in r["positions"]:
-        row = "%-7s %-22s %7.2f%% %11s" % (p["ticker"], (p["name"] or "")[:22], p["weight"], money(p["dollars"]))
-        if has_price:
-            row += " %10s %10s" % (money(p["price"]) if "price" in p else "", p.get("shares", ""))
-        if p["capped"]:
-            row += "  capped at %s%%" % _num(r["max_position_pct"])
-        lines.append(row)
-    lines.append("%-7s %-22s %8s %11s" % ("", "invested", "", money(r["invested"])))
-    lines.append("%-7s %-22s %8s %11s" % ("", "cash buffer", "", money(r["cash_buffer"])))
-    lines.append("%-7s %-22s %8s %11s" % ("", "left idle", "", money(r["idle"])))
-    if r["idle"] >= 1:
-        lines.append("")
-        lines.append("Left idle %s: %s" % (money(r["idle"]), (
-            "whole shares do not divide evenly" if r["whole_shares"]
-            else "every stock is at its cap; add stocks or raise max_position_pct")))
-    for d in r["dropped"]:
-        lines.append("Dropped %s: %s" % (d["ticker"], d["reason"]))
-    lines.append("")
-    lines.append("Proposed orders (place_stock_order arguments, nothing has been placed):")
-    for o in orders:
-        amount = ("notional \"%s\"" % o["notional"]) if "notional" in o else ("qty \"%s\"" % o["qty"])
-        lines.append("  %s %s %s, %s, %s" % (o["side"], o["symbol"], amount, o["type"], o["time_in_force"]))
-    lines.append("")
-    lines.append("These buys have no stop. trader-risk blocks them while \"require_stop\" is true and applies "
-                 "your day-trade limits to every buy.")
-    lines.append("Next: trader-risk checks every order, then trader-broker asks you yes or no for each one.")
-    lines.append("Education and tooling, not financial advice.")
-    return "\n".join(lines)
+def write_file(path, text):
+    """All of it or none of it, so a failed write never leaves half an Order List."""
+    folder = os.path.dirname(path)
+    try:
+        if folder:
+            os.makedirs(folder, exist_ok=True)
+        with open(path + ".tmp", "w", encoding="utf-8") as fh:
+            fh.write(text + "\n")
+        os.replace(path + ".tmp", path)
+    except OSError as e:
+        raise SizeError("can't write %s: %s" % (path, e))
 
 
-# ---------------------------------------------------------------- orders file
+# ---------------------------------------------------------------- command line
 
-def write_orders(path, orders, cfg, source="", now_utc=None):
-    d = os.path.dirname(path)
-    if d:
-        os.makedirs(d, exist_ok=True)
-    doc = {
-        "created_by": "trader-budget",
-        "created_at": utc_iso(now_utc),
-        "status": "proposed",
-        "paper": bool(cfg.get("paper", True)),
-        "note": ("Proposals only. Nothing is placed until trader-risk passes each order "
-                 "and you say yes to it in the chat."),
-        "source": source,
-        "orders": orders,
-    }
-    tmp = path + ".tmp"
-    with open(tmp, "w", encoding="utf-8") as fh:
-        json.dump(doc, fh, indent=2)
-        fh.write("\n")
-    os.replace(tmp, path)
+def read_now(typed, offline):
+    """The run's one moment: --now, or the real clock."""
+    if typed is None:
+        if offline:
+            raise SizeError("--offline needs --now")
+        return now_ms()
+    now = parse_moment(typed)
+    if not offline and now > now_ms():
+        raise SizeError("--now is in the future")
+    return now
 
 
-# ---------------------------------------------------------------- main
-
-def run_plan(a, cfg):
-    now = parse_now(a.now)
-    today = to_eastern(now).date().isoformat()
-    plan = read_json(a.plan, "plan (run trader-exit first, or use --weights for a split)")
-    limit = None
-    if a.limit is not None:
-        if a.limit == "plan":
-            limit = _f((plan or {}).get("entry"))
-        else:
-            limit = _f(a.limit)
-            if limit is None or limit <= 0:
-                raise SizeError("--limit wants a price, like --limit 364.00")
-    sym = str((plan or {}).get("symbol") or "").upper()
-    notes, price = [], None
-    ppath = a.prices or ("trader/prices.json" if os.path.exists("trader/prices.json") else None)
-    if ppath and limit is None and sym:
-        pdoc = read_json(ppath, "prices")
-        p, t, fresh = fresh_price(pdoc, sym, now)
-        if p is not None and fresh:
-            price = p
-            if round_cent(p) > round_cent(_f(plan.get("entry")) or 0):
-                notes.append("%s last %s (as of %s New York) is above the plan's entry %s, so the risk "
-                             "is bigger: sized at %s." % (sym, _price(p), to_eastern(t).strftime("%H:%M"),
-                                                          _price(plan.get("entry")), _price(p)))
-        elif p is not None:
-            notes.append("%s in %s is %s: not used (older than %d minutes). Sized at the plan's entry."
-                         % (sym, ppath, ("from " + to_eastern(t).strftime("%Y-%m-%d %H:%M") + " New York")
-                            if t else "undated", FRESH_MINUTES))
-    cash = None
-    if a.portfolio and os.path.exists(a.portfolio):
-        pf = read_json(a.portfolio, "portfolio")
-        cash = _f(pf.get("cash")) if isinstance(pf, dict) else None
-    s = size_trade(plan, cfg, a.budget, limit, price, cash, today)
-    order = bracket_order(s)
-    if order and a.write:
-        src = "trader/plan.json (%s %s %s)" % (s["symbol"], s["setup"] or "plan", s["date"] or today)
-        write_orders(a.write, [order], cfg, src, now)
-    if a.json:
-        print(json.dumps({"sizing": s, "orders": [order] if order else [], "notes": notes}, indent=2))
-    else:
-        print(plan_report(s, order, notes))
-        if order and a.write:
-            print("Wrote 1 proposed bracket order to %s" % a.write)
-    return 0 if order else 1
-
-
-def run_weights(a, cfg):
-    source = ""
-    if a.weights:
-        rows = parse_weights(weights_from_arg(a.weights))
-    else:
-        data = read_json(a.targets, "weights file")
-        rows = parse_weights(data)
-        if isinstance(data, dict):
-            source = data.get("source", "")
-    prices = load_prices(a.prices)
-    if not prices and os.path.exists("trader/prices.json") and not a.prices:
-        prices = load_prices("trader/prices.json")
-    whole = True if a.whole_shares else None
-    result = size(rows, cfg, a.budget, prices, whole, a.cents, a.top)
-    orders = orders_from(result, source)
+def run(a, source, now):
+    config = read_config(a.config, a.budget)
+    plan = read_plan(a.plan, now)
+    if plan["pair"] in [pair.upper() for pair in config["blocked"]]:
+        raise SizeError("No Order List: %s is on your blocked list." % plan["pair"])
+    cash, held = read_portfolio(a.portfolio)
+    limits = spending_limits(config, cash, held, plan["pair"])
+    filters = fetch_pairs(source, [plan["pair"]])[plan["pair"]]["filters"]
+    trade = size_plan(plan, config, limits, filters)
+    proposal = propose(plan, trade, filters)
+    doc = {"created_by": "trader-budget", "created_ms": now, "source": "binance"}
+    if a.offline:
+        doc["offline"] = os.path.basename(os.path.normpath(a.offline))
+    doc.update({"status": "proposed", "paper": config["paper"], "orders": [proposal]})
+    text = json.dumps(doc, indent=2)
     if a.write:
-        write_orders(a.write, orders, cfg, source, parse_now(a.now))
+        write_file(a.write, text)
     if a.json:
-        print(json.dumps({"result": result, "orders": orders}, indent=2))
-    else:
-        print(report(result, orders, source))
-        if a.write:
-            print("Wrote %d proposed orders to %s" % (len(orders), a.write))
+        print(text)
+        return 0
+    print("\n".join(describe(proposal, trade, limits, config)))
+    if a.write:
+        print("Wrote %s." % a.write)
+    print("Nothing was placed. Next: /trader-risk checks it, then /trader-broker asks you yes or no.")
     return 0
 
 
 def main(argv=None):
-    ap = argparse.ArgumentParser(description="Size a day trade to your budget and max loss (trader-budget).")
-    ap.add_argument("--plan", default="trader/plan.json", help="the trade plan (default trader/plan.json)")
-    ap.add_argument("--config", default="trader/config.json", help="rules (default trader/config.json)")
-    ap.add_argument("--budget", type=float, help="override the budget in the config")
-    ap.add_argument("--limit", nargs="?", const="plan", metavar="PRICE",
-                    help="a limit order instead of market, at the plan's entry or at PRICE")
-    ap.add_argument("--prices", help="prices JSON (default trader/prices.json if it exists)")
-    ap.add_argument("--portfolio", default="trader/portfolio.json",
-                    help="your account; its cash caps the size if it exists")
-    ap.add_argument("--now", help="pretend it is this New York time, e.g. \"2026-10-19 10:15\"")
-    ap.add_argument("--write", nargs="?", const="trader/orders.json", metavar="PATH",
-                    help="write the proposed order (default trader/orders.json)")
-    ap.add_argument("--json", action="store_true", help="print JSON instead of the report")
-    g = ap.add_argument_group("weights mode (split a budget across a list)")
-    g.add_argument("--weights", help="inline weights: AAPL=22.04,AXP=17.14")
-    g.add_argument("--targets", help="a weights file: {\"weights\": [{\"ticker\", \"weight\"}]}")
-    g.add_argument("--top", type=int, help="keep only the N biggest weights")
-    g.add_argument("--whole-shares", action="store_true", help="whole shares only (needs --prices)")
-    g.add_argument("--cents", action="store_true", help="size to the cent instead of whole dollars")
+    ap = argparse.ArgumentParser(description="Budget Manager (trader-budget): size one trade and write its Order List.")
+    ap.add_argument("--plan", default="trader/plan.json", help="the exit plan (default trader/plan.json)")
+    ap.add_argument("--config", default="trader/config.json")
+    ap.add_argument("--portfolio", default="trader/portfolio.json", help="your cash and open positions, if it exists")
+    ap.add_argument("--budget", metavar="USDT", help="use this budget instead of the config's")
+    ap.add_argument("--offline", metavar="DIR", help="recorded Binance answers instead of the network (needs --now)")
+    ap.add_argument("--now", help='as of this past moment: "2026-12-22 15:42Z" or "2026-12-22 10:42 NY"')
+    ap.add_argument("--write", nargs="?", const="trader/orders.json", metavar="FILE",
+                    help="save the Order List (default trader/orders.json)")
+    ap.add_argument("--json", action="store_true")
     a = ap.parse_args(argv)
     try:
-        cfg = load_config(a.config)
-        if a.weights or a.targets:
-            return run_weights(a, cfg)
-        if a.top or a.whole_shares or a.cents:
-            raise SizeError("--top, --whole-shares and --cents work with --weights or --targets")
-        return run_plan(a, cfg)
-    except SizeError as e:
-        print("size.py: %s" % e, file=sys.stderr)
+        now = read_now(a.now, a.offline)
+        return run(a, FixtureSource(a.offline) if a.offline else HttpSource(), now)
+    except (SizeError, BlockError) as e:
+        print(e, file=sys.stderr)
         return 1
 
 
