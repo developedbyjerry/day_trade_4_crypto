@@ -150,7 +150,8 @@ All standard-library Python. The data tools read public endpoints and are
 polite about it.
 
 ```bash
-python3 trader-scanner/scan.py daily                                   # daily setups on the core five Pairs
+python3 trader-scanner/scan.py list                                    # the core five and the most traded USDT Pairs
+python3 trader-scanner/scan.py daily                                   # daily setups on that list
 python3 trader-scanner/scan.py orb                                     # Opening Range breakouts so far
 python3 trader-news/news.py --tickers TSLA --hours 12                  # headlines, 8-Ks, today's move
 python3 trader-entry/entry.py check BTCUSDT                            # waiting / triggered / expired

@@ -1,7 +1,8 @@
 ---
 name: trader-scanner
 description: >-
-  Chart Scanner. Scans Binance USDT Pairs for setups: Opening Range breakouts
+  Chart Scanner. Scans the core five and the most traded Binance USDT Pairs for
+  setups: Opening Range breakouts
   at the New York stock-market open, flags, oversold bounces. Runs an intraday
   Opening Range scan on closed 5-minute bars and a daily scan of closes, one
   per Trading Day (20-day closing-high breakout, bull flag, reclaimed the
@@ -11,14 +12,14 @@ description: >-
   "what is breaking out", "opening range breakouts", "scan for bull flags",
   "oversold coins", "build my watchlist", "what should I look at today", or
   before /trader-news.
-argument-hint: "[orb | daily] [--pairs BTCUSDT,ETHUSDT]"
+argument-hint: "[orb | daily | list] [--pairs BTCUSDT,ETHUSDT]"
 ---
 
 # trader-scanner
 
 The Chart Scanner is the first step of a trade. It reads the charts of the
-core five Pairs (BTCUSDT, ETHUSDT, SOLUSDT, XRPUSDT, ADAUSDT) and lists the
-ones that match a rule. That is all it does. A scan is a list of charts that
+core five Pairs (BTCUSDT, ETHUSDT, SOLUSDT, XRPUSDT, ADAUSDT) and the most
+traded USDT Pairs, and lists the ones that match a rule. That is all it does. A scan is a list of charts that
 match a rule, not a list of Coins to buy, and a setup on a chart is not a
 prediction. Most people who day trade lose money; the scanner does not change
 that.
@@ -28,20 +29,45 @@ that.
 ```bash
 python3 "${CLAUDE_SKILL_DIR}/scan.py" orb                              # Opening Range breakouts so far today
 python3 "${CLAUDE_SKILL_DIR}/scan.py" daily                            # setups through the last whole Trading Day
-python3 "${CLAUDE_SKILL_DIR}/scan.py" orb --pairs BTCUSDT,SOLUSDT      # instead of the core five
+python3 "${CLAUDE_SKILL_DIR}/scan.py" orb --pairs BTCUSDT,SOLUSDT      # instead of the scan list
+python3 "${CLAUDE_SKILL_DIR}/scan.py" list                             # the scan list itself, with volumes
 python3 "${CLAUDE_SKILL_DIR}/scan.py" orb --now "2026-12-22 15:50Z"    # as it stood at a past moment
 ```
 
 Flags: `--pairs`, `--now` (a past moment that says its zone: `Z`, an offset
 like `-05:00`, or ` NY` for New York time), `--offline DIR` (recorded Binance
-answers, needs `--now`), `--out FILE`, `--no-write`, `--json`. Exit code 0
-when the scan found something, 1 when it found nothing or could not run (the
-reason is one plain line).
+answers, needs `--now`), `--config FILE` (default `trader/config.json`),
+`--out FILE`, `--no-write`, `--json`. `list` writes no file and takes only
+`--config`, `--now`, `--offline` and `--json`. Exit code 0 when the scan found
+something, 1 when it found nothing or could not run (the reason is one plain
+line).
+
+## The scan list
+
+Built again on every run: the core five, then the other Pairs of the top 25
+USDT Pairs by 24-hour volume. A Pair gets on by volume only when it:
+
+- traded at least 50 million USDT in the last 24 hours;
+- is trading now, and allows OPOCO (the order that carries its own stop);
+- is not a stablecoin (USDC, FDUSD, USD1, EURI...) and not a leveraged token
+  (BTCUP, XRPBEAR, SOXLB...).
+
+The core five are always on it, whatever their volume or status that day.
+`/trader-risk` still blocks an order on one that is not trading. Three settings
+in `trader/config.json` change the list: `top_n` (25; 0 leaves the core five),
+`min_24h_volume_usdt` (50000000) and `blocked`, which takes off any Pair, a
+core one included. `--pairs` replaces the list and skips these rules,
+but refuses a Pair you blocked.
+
+The volumes are Binance's latest, so with a past `--now` on live data the list
+is today's, not that day's. Binance's tokens of single stocks (NVDAB, TSLAB)
+are not filtered out: say so if one turns up.
 
 ## What it writes
 
 `trader/watchlist.json`: `mode`, `day` (the Trading Day), `created_ms`,
-`pairs`, `scanned`, `unusable` (each Pair that could not be scanned, and why)
+`pairs`, `scan_list` (the settings used and `volume_to_ms`, or `null` with
+`--pairs`), `scanned`, `unusable` (each Pair that could not be scanned, and why)
 and `hits[]`. trader-news and trader-entry read `hits[].symbol`. Prices are
 strings, exactly as Binance traded them. Moments are UTC milliseconds. A scan
 that could not run writes nothing, so check the file's `day` before using it.
@@ -99,31 +125,36 @@ Hits are listed most traded first (USDT volume of the last day). A Pair needs
 
 ## Steps
 
-1. For daily setups, any time: `scan.py daily`. Tell the user how many Pairs
+1. If the user asks what is scanned or why a Pair is missing: `scan.py list`.
+2. For daily setups, any time: `scan.py daily`. Tell the user how many Pairs
    were scanned and which matched what.
-2. On a New York weekday, from 20 minutes after the open (09:50 New York time):
+3. On a New York weekday, from 20 minutes after the open (09:50 New York time):
    `scan.py orb`. Tell the user which Pairs broke their range and when, and
    that a later hit is closer to the price now.
-3. The user picks one chart. Hand it on: `/trader-news` (what is moving it),
+4. The user picks one chart. Hand it on: `/trader-news` (what is moving it),
    then `/trader-entry` (the entry bar by bar). Never pick for them.
 
 ## Example
 
-Tuesday December 22 2026, real Binance bars, from the recording the tests use:
+Thursday December 24 2026, real Binance bars, from the recording the tests use:
 
 ```
-python3 scan.py orb --offline tests/fixtures/binance/2026-12 --now "2026-12-22 15:50Z"
-Opening Range breakouts as of 2026-12-22T15:50:00Z, Binance 5-minute bars.
-Opening Range 2026-12-22T14:30:00Z to 2026-12-22T14:45:00Z (09:30 to 09:45 New York time).
-3 of 5 Pairs closed a bar above the range high:
-  2026-12-22T15:40:00Z  BTCUSDT        45594.83  range 45248.2 to 45510  +0.19% over
-  2026-12-22T15:45:00Z  XRPUSDT          0.7456  range 0.7407 to 0.7446  +0.13% over
-  2026-12-22T15:50:00Z  SOLUSDT           57.75  range 57.28 to 57.66  +0.16% over
+python3 scan.py orb --no-write --offline tests/fixtures/binance/2026-12-25 --now "2026-12-24 14:50Z"
+Opening Range breakouts as of 2026-12-24T14:50:00Z, Binance 5-minute bars.
+Opening Range 2026-12-24T14:30:00Z to 2026-12-24T14:45:00Z (09:30 to 09:45 New York time).
+6 of 7 Pairs closed a bar above the range high:
+  2026-12-24T14:50:00Z  BTCUSDT        48787.94  range 48155.23 to 48539.82  +0.51% over
+  2026-12-24T14:50:00Z  ETHUSDT         1573.61  range 1557.39 to 1567.46  +0.39% over
+  2026-12-24T14:50:00Z  SOLUSDT           60.84  range 60.2 to 60.53  +0.51% over
+  2026-12-24T14:50:00Z  XRPUSDT          0.8022  range 0.7913 to 0.7993  +0.36% over
+  2026-12-24T14:50:00Z  ZECUSDT           769.2  range 747.6 to 757  +1.61% over
+  2026-12-24T14:50:00Z  BNBUSDT           464.6  range 461.5 to 463.3  +0.28% over
+Scan list: BTCUSDT, ETHUSDT, SOLUSDT, XRPUSDT, ADAUSDT, ZECUSDT, BNBUSDT.
 A scan is a list of charts that match a rule, not a list of Coins to buy. Next: pick one chart, then /trader-news and /trader-entry.
 ```
 
-SOLUSDT's bar closed at 15:50:00, so a scan one second earlier lists only two.
-ETHUSDT and ADAUSDT never closed above their range.
+ADAUSDT closed above its range one bar later, at 14:55. It traded only 15.5
+million USDT that day and is scanned because it is one of the core five.
 
 ## Rules
 

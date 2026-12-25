@@ -4,9 +4,17 @@ Standard library only.
 
     python3 scan.py orb                               # Opening Range breakouts so far today
     python3 scan.py daily                             # daily setups through the last whole Trading Day
-    python3 scan.py orb --pairs BTCUSDT,SOLUSDT       # instead of the core five
+    python3 scan.py list                              # the scan list itself
+    python3 scan.py orb --pairs BTCUSDT,SOLUSDT       # instead of the scan list
     python3 scan.py orb --now "2026-12-22 15:50Z"     # as it stood at a past moment (Z, +HH:MM or NY)
-    python3 scan.py orb --offline tests/fixtures/binance/2026-12 --now "2026-12-22 15:50Z"
+    python3 scan.py orb --offline tests/fixtures/binance/2026-12-25 --now "2026-12-24 15:50Z"
+
+list      Every run scans the core five Pairs plus the top_n USDT Pairs by 24-hour
+          volume (25), rebuilt each time. Those need min_24h_volume_usdt (50
+          million), to be trading, to allow OPOCO, and to be neither a stablecoin
+          nor a leveraged token. Your blocked Pairs are never on it. The settings
+          are read from trader/config.json. The volumes are always Binance's
+          latest, also when --now is in the past.
 
 orb       The Opening Range is 09:30 to 09:45 New York time on New York weekdays:
           13:30 UTC in summer, 14:30 UTC in winter. The range high is the highest
@@ -599,6 +607,14 @@ def fetch_book(source, pair):
 
 
 CORE_PAIRS = ("BTCUSDT", "ETHUSDT", "SOLUSDT", "XRPUSDT", "ADAUSDT")
+DEFAULTS = {"top_n": 25, "min_24h_volume_usdt": 50_000_000, "blocked": []}
+INFO_PAGE = 100      # Pairs asked about in one exchangeInfo request
+# pegged to a currency: these, and any name with USD or EUR in it (USDC, FDUSD, USD1, EURI...)
+STABLECOINS = ("DAI", "U")
+# tokens that hold leverage: Binance's own (BTCUP, XRPBEAR), and its tokens of leveraged stock funds (2026-12-25)
+LEVERAGED_ENDINGS = ("UP", "DOWN", "BULL", "BEAR")
+LEVERAGED_FUNDS = ("INTWB", "KORUB", "MUUB", "MVLLB", "NVDLB", "SKDDB", "SKUUB", "SNXXB", "SOXLB", "SOXSB", "SQQQB",
+                   "TMFB", "TQQQB", "UVXYB")
 DAILY_SPAN = 90      # Trading Days read for the daily setups
 MIN_DAILY_BARS = 30  # whole Trading Days in a row a Pair needs
 NOTE = "A scan is a list of charts that match a rule, not a list of Coins to buy."
@@ -618,6 +634,89 @@ class ScanError(Exception):
 def plain(number):
     """A price as a Decimal String, without the zeros Binance pads it with."""
     return decimal_string(number.normalize())
+
+
+# ---------------------------------------------------------------- the scan list
+
+def read_config(path):
+    """The scan list's settings from trader/config.json, or the defaults for those it does not set."""
+    config = dict(DEFAULTS)
+    if os.path.exists(path):
+        try:
+            with open(path, encoding="utf-8") as fh:
+                doc = load_json(fh.read())
+        except (OSError, UnicodeDecodeError, BlockError) as e:
+            raise ScanError("can't read %s: %s" % (path, e))
+        if not isinstance(doc, dict):
+            raise ScanError("can't read %s: it is not a JSON object" % path)
+        config.update((key, doc[key]) for key in DEFAULTS if key in doc)
+    if type(config["top_n"]) is not int or config["top_n"] < 0:
+        raise ScanError("top_n in %s must be a whole number of 0 or more" % path)
+    try:
+        config["min_24h_volume_usdt"] = parse_decimal(config["min_24h_volume_usdt"])
+    except BlockError as e:
+        raise ScanError("min_24h_volume_usdt in %s: %s" % (path, e))
+    if config["min_24h_volume_usdt"] < 0:
+        raise ScanError("min_24h_volume_usdt in %s must be 0 or more" % path)
+    if not isinstance(config["blocked"], list) or not all(isinstance(pair, str) for pair in config["blocked"]):
+        raise ScanError("blocked in %s must be a list of Pairs" % path)
+    config["blocked"] = [pair.upper() for pair in config["blocked"]]
+    return config
+
+
+def is_stablecoin(base):
+    return base in STABLECOINS or "USD" in base or "EUR" in base
+
+
+def is_leveraged(base, listed):
+    """BTCUP is one because BTC is a listed Coin. JUP is not: there is no J."""
+    return base in LEVERAGED_FUNDS or base in ("BULL", "BEAR") or any(
+        base.endswith(end) and base[:-len(end)] + "USDT" in listed for end in LEVERAGED_ENDINGS)
+
+
+def newest_close(tickers):
+    return max((t["close_ms"] for t in tickers.values()), default=None)
+
+
+def most_traded(source, tickers, config):
+    """The top_n Pairs by 24-hour volume that pass every rule of the scan list."""
+    newest = newest_close(tickers)
+    ranked = [pair for pair, t in sorted(tickers.items(), key=lambda item: -item[1]["quote_volume"])
+              if is_pair(pair) and t["quote_volume"] >= config["min_24h_volume_usdt"]
+              # a delisted Pair keeps its last ticker, and exchangeInfo refuses a request that names it
+              and newest - t["close_ms"] < BAR_MS["1d"]
+              and pair not in config["blocked"]
+              and not is_stablecoin(pair[:-4]) and not is_leveraged(pair[:-4], tickers)]
+    top = []
+    while ranked and len(top) < config["top_n"]:
+        page, ranked = ranked[:INFO_PAGE], ranked[INFO_PAGE:]
+        info = fetch_pairs(source, page)
+        top += [pair for pair in page if info[pair]["status"] == "TRADING" and info[pair]["opo_allowed"]]
+    return top[:config["top_n"]]
+
+
+def build_scan_list(source, config):
+    """The core five, whatever their volume or status, then the rest of the most traded Pairs. Only
+    the trader's own blocked list takes a core Pair off."""
+    tickers = fetch_24hr(source)
+    pairs = [pair for pair in CORE_PAIRS if pair not in config["blocked"]]
+    pairs += [pair for pair in most_traded(source, tickers, config) if pair not in pairs]
+    if not pairs:
+        raise ScanError("The scan list is empty: the core five are blocked and no other Pair passes its rules.")
+    return {"top_n": config["top_n"], "min_24h_volume_usdt": usdt_string(config["min_24h_volume_usdt"]),
+            "volume_to_ms": newest_close(tickers),
+            "pairs": [{"symbol": pair, "volume_usdt": usdt_string(tickers[pair]["quote_volume"])
+                       if pair in tickers else None} for pair in pairs]}
+
+
+def print_list(doc):
+    print("Scan list: the core five, and the top %d USDT Pairs with at least %s USDT of 24-hour volume." % (
+        doc["top_n"], "{:,.2f}".format(Decimal(doc["min_24h_volume_usdt"]))))
+    print("%d Pairs%s:" % (len(doc["pairs"]), ", volume up to %s" % iso(doc["volume_to_ms"])
+                           if doc["volume_to_ms"] is not None else ""))
+    for p in doc["pairs"]:
+        print("  %-12s %s" % (p["symbol"], "%20s USDT" % "{:,.2f}".format(Decimal(p["volume_usdt"]))
+                              if p["volume_usdt"] else "no 24-hour volume"))
 
 
 # ---------------------------------------------------------------- Opening Range breakouts
@@ -745,13 +844,15 @@ def print_daily(doc):
 
 # ---------------------------------------------------------------- command line
 
+def is_pair(text):
+    return re.fullmatch(r"[A-Z0-9]+USDT", text) is not None
+
+
 def read_pairs(text):
-    """--pairs, or the core five -> the Pairs to scan, each once."""
-    if text is None:
-        return list(CORE_PAIRS)
+    """--pairs -> the Pairs to scan, each once."""
     pairs = []
     for pair in re.split(r"[,\s]+", text.upper().strip(", ")):
-        if not re.fullmatch(r"[A-Z0-9]+USDT", pair):
+        if not is_pair(pair):
             raise ScanError("Not a USDT Pair: %r (write them like BTCUSDT,ETHUSDT)" % pair)
         if pair not in pairs:
             pairs.append(pair)
@@ -785,20 +886,46 @@ COMMANDS = {  # name: (scan, print, help)
 }
 
 
-def run(a, source, now):
-    scan, show, _ = COMMANDS[a.cmd]
-    pairs = read_pairs(a.pairs)
-    found = scan(source, pairs, now)
-    doc = dict({"created_by": "trader-scanner", "created_ms": now, "source": "binance", "pairs": pairs,
-                "scanned": len(pairs) - len(found["unusable"]), "note": NOTE}, **found)
+def new_doc(a, now):
+    doc = {"created_by": "trader-scanner", "created_ms": now, "source": "binance"}
     if a.offline:
         doc["offline"] = os.path.basename(os.path.normpath(a.offline))
+    return doc
+
+
+def run_list(a, source, now):
+    doc = dict(new_doc(a, now), **build_scan_list(source, read_config(a.config)))
+    if a.json:
+        print(json.dumps(doc, indent=2))
+    else:
+        print_list(doc)
+    return 0
+
+
+def run(a, source, now):
+    scan, show, _ = COMMANDS[a.cmd]
+    if a.cmd == "orb":
+        opening_range_to_scan(now)  # no range to scan: say so before asking Binance for a list
+    config = read_config(a.config)
+    if a.pairs is None:
+        scan_list = build_scan_list(source, config)
+        pairs = [p["symbol"] for p in scan_list.pop("pairs")]
+    else:
+        scan_list, pairs = None, read_pairs(a.pairs)
+        for pair in pairs:
+            if pair in config["blocked"]:
+                raise ScanError("%s is on your blocked list in %s" % (pair, a.config))
+    found = scan(source, pairs, now)
+    doc = dict(new_doc(a, now), pairs=pairs, scan_list=scan_list,
+               scanned=len(pairs) - len(found["unusable"]), note=NOTE, **found)
     if not a.no_write:
         write_json(a.out, doc)
     if a.json:
         print(json.dumps(doc, indent=2))
     else:
         show(doc)
+        if scan_list:
+            print("Scan list: %s." % ", ".join(pairs))
         for pair, why in doc["unusable"].items():
             print("  not scanned, %s: %s" % (pair, why))
         if not a.no_write:
@@ -814,19 +941,26 @@ def main(argv=None):
     sub = ap.add_subparsers(dest="cmd")
     for name, (_, _, about) in COMMANDS.items():
         p = sub.add_parser(name, help=about)
-        p.add_argument("--pairs", help="comma-separated Pairs instead of the core five")
+        p.add_argument("--pairs", help="comma-separated Pairs instead of the scan list")
         p.add_argument("--now", help='scan as of this past moment: "2026-12-22 15:50Z" or "2026-12-22 10:50 NY"')
         p.add_argument("--offline", metavar="DIR", help="recorded Binance answers instead of the network (needs --now)")
+        p.add_argument("--config", default="trader/config.json", help="top_n, min_24h_volume_usdt and blocked")
         p.add_argument("--out", default="trader/watchlist.json")
         p.add_argument("--no-write", action="store_true")
         p.add_argument("--json", action="store_true")
+    p = sub.add_parser("list", help="the scan list itself: the core five and the most traded USDT Pairs")
+    p.add_argument("--now", help="with --offline: the moment of the recording")
+    p.add_argument("--json", action="store_true")
+    p.add_argument("--offline", metavar="DIR", help="recorded Binance answers instead of the network (needs --now)")
+    p.add_argument("--config", default="trader/config.json", help="top_n, min_24h_volume_usdt and blocked")
     a = ap.parse_args(argv)
     if not a.cmd:
         ap.print_help()
         return 1
     try:
         now = read_now(a.now, a.offline, None if a.offline else now_ms())
-        return run(a, FixtureSource(a.offline) if a.offline else HttpSource(), now)
+        source = FixtureSource(a.offline) if a.offline else HttpSource()
+        return run_list(a, source, now) if a.cmd == "list" else run(a, source, now)
     except (ScanError, BlockError) as e:
         print(e, file=sys.stderr)
         return 1
