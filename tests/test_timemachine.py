@@ -1,613 +1,407 @@
-import copy
 import gzip
-import hashlib
 import io
 import json
 import os
-import random
-import shutil
+import re
 import tempfile
 import unittest
-import urllib.error
-from contextlib import redirect_stdout, redirect_stderr
+from contextlib import redirect_stderr, redirect_stdout
+from decimal import Decimal as D
 
-from _load import load, FIX
+from _load import FIX, ROOT, load
 
+entry = load("trader-entry", "entry")
+exitp = load("trader-exit", "exit")
 tm = load("trader-timemachine", "timemachine")
 
-DIR = os.path.join(FIX, "trader-timemachine")
-TSLA = os.path.join(DIR, "TSLA-60d5m.json.gz")   # Yahoo v8 chart, range=60d interval=5m, fetched 2026-10-19 10:49 ET
-with gzip.open(TSLA, "rt", encoding="utf-8") as _fh:
-    TEXT = _fh.read()
-NOW = "2026-10-19 10:50"
-NOW_UTC = tm.parse_now(NOW)
+AUTUMN = os.path.join(FIX, "binance", "2026-12-60d")            # BTCUSDT: 5m bars Oct 20 to Dec 22 2026, no gaps
+PLAN = os.path.join(FIX, "trader-budget", "plan-btcusdt.json")  # what the exit planner wrote at 15:41
+NOW = "2026-12-22 15:41Z"
+at = tm.parse_moment
+BAR, DAY = 300000, 86400000
 
-# the reel's plan, as trader-exit writes it (CONTRACT.md)
-PLAN = {"created_by": "trader-exit", "symbol": "TSLA", "side": "buy", "date": "2026-10-19", "setup": "orb",
-        "entry": 364.18, "entry_time": "10:15 AM", "entry_bar": 8, "interval": "5m",
-        "opening_range": {"high": 362.18, "low": 354.47, "minutes": 15},
-        "stop": 358.32, "stop_rule": "or_mid", "stop_label": "opening-range midpoint",
-        "target": 370.04, "target_r": 1.0, "target_label": "1R (one times the risk)",
-        "risk_per_share": 5.86, "reward_risk": 1.0, "flat_by": "15:55"}
-
-# fingerprints of the reel's refs/sim-out.json (sim.py mid 1, seed 19): proves bit-for-bit equality
-SIM_BANDS = "b9b7c006a733c68b"
-SIM_PATHS = "90f313ef40c576a0"
-SIM_TRADES = "0058bef72b0dcdee"
-SIM_HIST = {"lo": 351.75, "hi": 377.39,
-            "bins": [107, 109, 128, 199, 252, 331, 465, 571, 689, 694, 757, 811, 761, 732, 686, 558, 503, 452,
-                     327, 244, 160, 125, 102, 78]}
+with open(PLAN, encoding="utf-8") as _fh:
+    GOOD = json.load(_fh)
+with gzip.open(os.path.join(AUTUMN, "klines-BTCUSDT-5m.json.gz"), "rb") as _fh:
+    RECORDED = json.loads(_fh.read())["klines"]
+with open(os.path.join(AUTUMN, "exchangeInfo.json"), encoding="utf-8") as _fh:
+    INFO = tm.load_json(_fh.read())
 
 
-def sha(x):
-    return hashlib.sha256(json.dumps(x).encode("utf-8")).hexdigest()[:16]
+class Answers(object):
+    """A Source over kline rows held in memory, so a test need not read the recording again."""
+    def __init__(self, rows):
+        self.rows, self.asked = rows, []
+
+    def get(self, path, params):
+        if path == "/api/v3/exchangeInfo":
+            return dict(INFO, symbols=[s for s in INFO["symbols"] if s["symbol"] in params["symbols"]])
+        self.asked.append((params["startTime"], params["endTime"]))
+        return [r for r in self.rows if params["startTime"] <= r[0] <= params["endTime"]][:params["limit"]]
 
 
-def plan(**kw):
-    raw = dict(PLAN)
-    raw.update(kw)
-    return tm.normalize_plan(raw)
+def kline(open_ms, o, h, l, c):
+    return [open_ms, str(o), str(h), str(l), str(c), "1", open_ms + BAR - 1, "1", 1, "1", "1", "0"]
 
 
-def machine(p=None, text=TEXT, now=NOW_UTC, **kw):
-    return tm.time_machine(text, p or plan(), now, **kw)
-
-
-def edited(fn):
-    """The fixture's chart JSON, changed by fn(result), back as text."""
-    doc = json.loads(TEXT)
-    fn(doc["chart"]["result"][0])
-    return json.dumps(doc)
-
-
-def keep_bars(result, keep):
-    """Keep only the bars where keep(ts) is true."""
-    q = result["indicators"]["quote"][0]
-    idx = [i for i, ts in enumerate(result["timestamp"]) if keep(ts)]
-    result["timestamp"] = [result["timestamp"][i] for i in idx]
-    for k in q:
-        q[k] = [q[k][i] for i in idx]
-
-
-def et(ts):
-    return tm.to_eastern(tm.utc_of(ts))
-
-
-def run(argv):
-    out, err = io.StringIO(), io.StringIO()
-    with redirect_stdout(out), redirect_stderr(err):
-        code = tm.main(argv)
-    return code, out.getvalue(), err.getvalue()
-
-
-class Reel(unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.doc = machine()
-
-    def test_the_reel_odds(self):
-        m = self.doc["mc"]
-        self.assertEqual((m["replays"], m["seed"], m["window"], m["until"]), (10000, 19, 2, "16:00"))
-        self.assertEqual(m["pool_sessions"], 59)
-        self.assertEqual(m["bars_left"], 69)
-        self.assertEqual((m["pool_from"], m["pool_to"]), ("2026-07-27", "2026-10-16"))
-        self.assertEqual(m["p_target"], 0.2938)
-        self.assertEqual(m["p_stop"], 0.2548)
-        self.assertEqual(m["p_neither"], 0.4514)
-        self.assertEqual(m["p_green"], 0.5168)
-        self.assertEqual(m["median_close"], 364.36)
-        self.assertEqual(m["p5_close"], 355.54)
-        self.assertEqual(m["p95_close"], 373.54)
-        self.assertEqual(m["avg_R"], 0.034)
-        self.assertEqual(m["r_at_target"], 1.0)
-
-    def test_bit_for_bit_with_the_reel_sim(self):
-        m = self.doc["mc"]
-        self.assertEqual(sha(m["bands"]), SIM_BANDS)
-        self.assertEqual(len(m["sample_paths"]), 160)
-        self.assertEqual(sha(m["sample_paths"]), SIM_PATHS)
-        self.assertEqual(m["hist"], SIM_HIST)
-        self.assertEqual(m["bands"][-1], [355.42, 360.91, 364.46, 368.12, 373.65])
-
-    def test_the_history_replay(self):
-        h = self.doc["history"]
-        self.assertEqual((h["sessions"], h["triggered"]), (59, 33))
-        self.assertEqual((h["target"], h["stop"], h["close"], h["green"]), (13, 15, 5, 15))
-        self.assertEqual(h["avg_R"], -0.062)
-        self.assertEqual(h["rule"], {"setup": "orb", "or_minutes": 15, "stop_rule": "or_mid", "target_r": 1.0})
-        slim = [{"date": t["date"], "entry": t["entry"], "outcome": t["outcome"], "R": t["R"]} for t in h["trades"]]
-        self.assertEqual(sha(slim), SIM_TRADES)
-        first = h["trades"][0]
-        self.assertEqual((first["date"], first["entry"], first["stop"], first["target"], first["outcome"]),
-                         ("2026-07-28", 307.97, 304.89, 311.05, "target"))
-
-    def test_the_verdict_says_coin_flip(self):
-        self.assertEqual(self.doc["verdict"], "Close to a coin flip: target first 29.4 % vs stop first 25.5 %.")
-        # 1R breaks even at 50 % of the replays that hit one side; the reel's target got 53.6 %
-        gap, share, even = tm.lean(self.doc["mc"])
-        self.assertEqual((round(share, 3), even), (0.536, 0.5))
-        self.assertEqual(self.doc["verdict_notes"],
-                         ["45.1 % of the replays hit neither by 4:00 PM; the price at 4:00 PM decides those."])
-
-    def test_bands_start_at_the_entry(self):
-        m = self.doc["mc"]
-        self.assertEqual(m["bands"][0], [364.18] * 5)
-        self.assertEqual(len(m["bands"]), 70)
-        self.assertEqual((m["band_times"][0], m["band_times"][-1], len(m["band_times"])), ("10:15", "16:00", 70))
-        self.assertTrue(all(p[0] == 364.18 and len(p) == 70 for p in m["sample_paths"]))
-
-    def test_the_plan_is_carried_through(self):
-        p = self.doc["plan"]
-        self.assertEqual((p["symbol"], p["entry"], p["stop"], p["target"], p["entry_bar"], p["entry_time"]),
-                         ("TSLA", 364.18, 358.32, 370.04, 8, "10:15 AM"))
-        self.assertEqual((p["risk_per_share"], p["target_r"], p["flat_by"]), (5.86, 1.0, "15:55"))
-        self.assertEqual(self.doc["warnings"], [])
-
-    def test_the_text_report(self):
-        text = "\n".join(tm.report(self.doc))
-        for line in ("TSLA buy, Monday 2026-10-19: entry 364.18 at 10:15 AM (bar 8), stop 358.32, target 370.04",
-                     "10,000 replays", "69 five-minute bars", "seed 19", "59 full sessions",
-                     "target first   29.4 %", "stop first     25.5 %", "neither        45.1 %   still open at 4:00 PM",
-                     "green          51.7 %", "median 364.36, 90 % of replays between 355.54 and 373.54",
-                     "Average R: +0.034", "fired 33 times: 13 target, 15 stop, 5 neither. Average R -0.062",
-                     "Close to a coin flip: target first 29.4 % vs stop first 25.5 %.\n45.1 % of the replays "
-                     "hit neither by 4:00 PM; the price at 4:00 PM decides those.", "not a prediction", "--seed 19"):
-            self.assertIn(line, text)
-        for word in ("profit", "P&L", "guarantee", "real time", "tick by tick"):
-            self.assertNotIn(word, text)
-
-
-class Seeds(unittest.TestCase):
-    def test_same_seed_same_numbers(self):
-        a = machine(replays=2000, seed=5)["mc"]
-        b = machine(replays=2000, seed=5)["mc"]
-        self.assertEqual(a, b)
-
-    def test_another_seed_gives_other_numbers(self):
-        m = machine(seed=7)["mc"]
-        self.assertNotEqual((m["p_target"], m["p_stop"], m["median_close"]), (0.2938, 0.2548, 364.36))
-        self.assertAlmostEqual(m["p_target"] + m["p_stop"] + m["p_neither"], 1.0, places=6)
-        self.assertNotEqual(sha(m["bands"]), SIM_BANDS)
-
-    def test_the_draws_are_stable_across_pythons(self):
-        # random.Random(seed), randint and choice are stable since Python 3.2; the reel numbers above
-        # are the real proof, this pins the first draws so a failure points at the RNG
-        r = random.Random(19)
-        self.assertEqual([r.randint(-2, 2) for _ in range(8)], [-2, 2, -2, 2, -1, 1, 0, 2])
-        self.assertEqual(r.choice(range(59)), 18)
-
-    def test_window_and_replays(self):
-        a = machine(replays=500, window=0)["mc"]
-        self.assertEqual((a["replays"], a["window"]), (500, 0))
-        self.assertNotEqual(a["bands"], machine(replays=500)["mc"]["bands"])
-        with self.assertRaises(tm.TMError):
-            machine(replays=0)
-        with self.assertRaises(tm.TMError):
-            machine(window=11)
-
-
-class Bars(unittest.TestCase):
+class Command(unittest.TestCase):
+    """The Time Machine in a temporary working folder that holds the recorded plan."""
     def setUp(self):
-        self.result = tm.chart_result(TEXT, "TSLA")
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.addCleanup(os.chdir, os.getcwd())
+        os.chdir(tmp.name)
+        self.write("plan.json", GOOD)
 
-    def test_the_in_progress_tick_is_dropped(self):
-        meta, bars, dropped = tm.parse_bars(self.result, NOW_UTC)
-        self.assertEqual(dropped, {"no_price": 0, "off_grid": 1, "not_complete": 1, "outside_hours": 0})
-        last = bars[-1]
-        self.assertEqual((last["date"], last["start"], last["slot"]), ("2026-10-19", "10:40", 14))
-        # with the real clock (any time later) the data's own time still marks 10:45 as in progress
-        self.assertEqual(tm.parse_bars(self.result, tm.parse_now(None))[1][-1]["start"], "10:40")
-        entry = [b for b in bars if b["date"] == "2026-10-19" and b["slot"] == 8][0]
-        self.assertEqual((entry["start"], entry["c"]), ("10:10", 364.1759948730469))
+    def write(self, name, doc):
+        os.makedirs("trader", exist_ok=True)
+        with open(os.path.join("trader", name), "w", encoding="utf-8") as fh:
+            fh.write(doc if isinstance(doc, str) else json.dumps(doc))
 
-    def test_now_pins_the_clock(self):
-        bars = tm.parse_bars(self.result, tm.parse_now("2026-10-19 10:12"))[1]
-        today = [b for b in bars if b["date"] == "2026-10-19"]
-        self.assertEqual(len(today), 8)
-        with self.assertRaises(tm.TMError) as cm:
-            machine(now=tm.parse_now("2026-10-19 10:12"))
-        self.assertIn("not in the data", str(cm.exception))
-        self.assertIn("10:05 bar", str(cm.exception))
-        self.assertEqual(machine(now=tm.parse_now("2026-10-19 10:15"), replays=200)["mc"]["pool_sessions"], 59)
+    def read(self, name):
+        with open(os.path.join("trader", name), encoding="utf-8") as fh:
+            return fh.read()
 
-    def test_daylight_saving(self):
-        stamps = [1793367000,   # 2026-10-30 13:30Z = 9:30 EDT
-                  1793629800,   # 2026-11-02 14:30Z = 9:30 EST
-                  1793626200,   # 2026-11-02 13:30Z = 8:30 EST, before the open
-                  1793649600]   # 2026-11-02 20:00Z = 15:00 EST
-        res = {"meta": {"symbol": "X"}, "timestamp": stamps,
-               "indicators": {"quote": [{"open": [1] * 4, "high": [1] * 4, "low": [1] * 4, "close": [1] * 4,
-                                         "volume": [0] * 4}]}}
-        meta, bars, dropped = tm.parse_bars(res, tm.parse_now("2026-11-03T00:00Z"))
-        self.assertEqual([(b["date"], b["start"], b["slot"]) for b in bars],
-                         [("2026-10-30", "09:30", 0), ("2026-11-02", "09:30", 0), ("2026-11-02", "15:00", 66)])
-        self.assertEqual(dropped["outside_hours"], 1)
-        self.assertEqual(tm.eastern_offset(tm.utc_of(1793367000)), -4)
-        self.assertEqual(tm.eastern_offset(tm.utc_of(1793629800)), -5)
+    def run_script(self, script, *argv):
+        out, err = io.StringIO(), io.StringIO()
+        with redirect_stdout(out), redirect_stderr(err):
+            code = script.main(list(argv))
+        return code, out.getvalue(), err.getvalue()
 
-    def test_a_half_day_is_left_out(self):
-        def cut(res):  # 2026-09-04 ends at 1:00 PM, like a real early close: 42 bars
-            keep_bars(res, lambda ts: not (et(ts).date().isoformat() == "2026-09-04" and et(ts).hour >= 13))
-        doc = machine(text=edited(cut), replays=300)
-        self.assertEqual(doc["mc"]["pool_sessions"], 58)
-        self.assertEqual(doc["data"]["short_sessions_left_out"], [{"date": "2026-09-04", "bars": 42}])
-        self.assertEqual(doc["history"]["sessions"], 58)
-        self.assertNotIn("2026-09-04", [t["date"] for t in doc["history"]["trades"]])
-        self.assertIn("Left out 1 short session", "\n".join(tm.report(doc)))
+    def run_tm(self, *argv, now=NOW, folder=AUTUMN):
+        return self.run_script(tm, argv[0], "--offline", folder, "--now", now, *argv[1:])
 
-    def test_today_is_not_in_the_pool(self):
-        doc = machine(replays=200)
-        self.assertEqual(doc["mc"]["pool_to"], "2026-10-16")
-        self.assertNotIn("2026-10-19", [t["date"] for t in doc["history"]["trades"]])
+    def refused(self, *argv, **where):
+        """A refused run: one plain line, a non-zero exit, nothing written."""
+        code, out, err = self.run_tm("run", "--write", *argv, **where)
+        self.assertEqual((code, out, len(err.splitlines())), (1, "", 1), err)
+        self.assertFalse(os.path.exists(os.path.join("trader", "timemachine.json")))
+        return err.strip()
 
-    def test_a_missing_price_is_dropped(self):
-        def hole(res):
-            res["indicators"]["quote"][0]["close"][5] = None
-        doc = machine(text=edited(hole), replays=200)
-        self.assertEqual(doc["data"]["dropped"]["no_price"], 1)
-        self.assertEqual(doc["mc"]["pool_sessions"], 58)   # 2026-07-27 now has a gap
-
-    def test_empty_and_broken_data(self):
-        empty = json.dumps({"chart": {"result": [{"meta": {"symbol": "TSLA"}, "timestamp": [],
-                                                  "indicators": {"quote": [{}]}}], "error": None}})
-        with self.assertRaises(tm.TMError) as cm:
-            machine(text=empty)
-        self.assertIn("no complete 5-minute bars", str(cm.exception))
-        gone = json.dumps({"chart": {"result": None, "error": {"code": "Not Found",
-                                                               "description": "No data found, symbol may be delisted"}}})
-        with self.assertRaises(tm.TMError) as cm:
-            machine(text=gone)
-        self.assertIn("No data found", str(cm.exception))
-        with self.assertRaises(tm.TMError):
-            machine(text="<html>rate limited</html>")
-
-    def test_fewer_than_20_sessions_is_refused(self):
-        def trim(res):
-            keep_bars(res, lambda ts: et(ts).date().isoformat() >= "2026-09-22")
-        with self.assertRaises(tm.TMError) as cm:
-            machine(text=edited(trim))
-        self.assertIn("only 19 full session(s)", str(cm.exception))
-        self.assertIn("at least 20", str(cm.exception))
-
-        def twenty(res):
-            keep_bars(res, lambda ts: et(ts).date().isoformat() >= "2026-09-21")
-        self.assertEqual(machine(text=edited(twenty), replays=200)["mc"]["pool_sessions"], 20)
-
-    def test_an_early_close_day_ends_the_replay_at_1_pm(self):
-        # the fixture's bars moved onto the 30 trading days up to Friday 2026-11-27 (an NYSE 1:00 PM
-        # close), across the Nov 1 clock change, with real New York times for every bar
-        sessions = tm.full_sessions(tm.split_sessions(tm.parse_bars(tm.chart_result(TEXT, "TSLA"), NOW_UTC)[1]),
-                                    "2026-10-19")[0][-30:]
-        days, d = [], tm.datetime.date(2026, 11, 27)
-        while len(days) < 30:
-            if d.weekday() < 5 and d.isoformat() != "2026-11-26":
-                days.append(d)
-            d -= tm.datetime.timedelta(days=1)
-        stamps, cols = [], {"open": [], "high": [], "low": [], "close": [], "volume": []}
-        for day, (_, bars) in zip(sorted(days), sessions):
-            for b in bars[:42] if day.isoformat() == "2026-11-27" else bars:
-                local = tm.datetime.datetime.combine(day, tm.datetime.time(9, 30)) + tm.datetime.timedelta(
-                    minutes=5 * b["slot"])
-                stamps.append(int((tm.eastern_to_utc(local) - tm.EPOCH).total_seconds()))
-                for k, f in (("open", "o"), ("high", "h"), ("low", "l"), ("close", "c"), ("volume", "v")):
-                    cols[k].append(b[f])
-        text = json.dumps({"chart": {"result": [{"meta": {"symbol": "TSLA"}, "timestamp": stamps,
-                                                 "indicators": {"quote": [cols]}}]}})
-        last = sessions[-1][1]
-        p = plan(date="2026-11-27", entry=round(last[8]["c"], 2), stop=round(last[8]["c"], 2) - 5,
-                 target=round(last[8]["c"], 2) + 5, stop_rule="pct")
-        later = tm.parse_now("2026-11-28 12:00")
-        doc = machine(p, text=text, now=later, replays=300)
-        self.assertEqual((doc["mc"]["until"], doc["mc"]["bars_left"], doc["mc"]["pool_sessions"]), ("13:00", 33, 29))
-        self.assertIn("to 1:00 PM", "\n".join(tm.report(doc)))
-        with self.assertRaises(tm.TMError) as cm:
-            machine(p, text=text, now=later, until="15:55", replays=10)
-        self.assertIn("early close", str(cm.exception))
-
-    def test_the_data_must_be_the_plans_ticker(self):
-        with self.assertRaises(tm.TMError) as cm:
-            machine(plan(symbol="AAPL"))
-        self.assertIn("data is for TSLA", str(cm.exception))
+    def machine(self, rows=RECORDED, now=NOW, config=None, count=20, **run):
+        """The document for the plan in trader/, over rows in memory."""
+        self.write("config.json", config or {})
+        now = at(now)
+        plan = tm.read_plan("trader/plan.json", now)
+        return tm.time_machine(plan, tm.read_config("trader/config.json"), Answers(rows), now, count=count, **run)
 
 
-class Plans(unittest.TestCase):
-    def test_an_entry_not_in_the_data_is_refused(self):
-        with self.assertRaises(tm.TMError) as cm:
-            machine(plan(date="2026-10-20"))
-        self.assertIn("not in the data", str(cm.exception))
-        self.assertIn("no bars for that day", str(cm.exception))
-        with self.assertRaises(tm.TMError) as cm:      # 10:50 has not happened in this data yet
-            machine(plan(entry_time="10:55 AM", entry_bar=None))
-        self.assertIn("not in the data", str(cm.exception))
+class Recorded(Command):
+    """The recorded plan on the recorded bars. The expected figures come from a separate program."""
 
-    def test_plan_checks(self):
-        cases = [
-            (dict(entry_time="10:17 AM", entry_bar=None), "5-minute grid"),
-            (dict(entry_time="4:00 PM", entry_bar=None), "between 9:35 AM and 3:55 PM"),
-            (dict(entry_bar=9), "disagrees with itself"),
-            (dict(entry_time=None, entry_bar=None), "entry_time"),
-            (dict(interval="1m"), "7 days of 1-min bars"),
-            (dict(stop=365.0), "stop < entry < target"),
-            (dict(side="short"), "buy or sell"),
-            (dict(symbol=""), "ticker"),
-            (dict(entry="abc"), "number for entry"),
-            (dict(date="Oct 19"), "date like"),
-            (dict(opening_range={"minutes": 7}), "multiple of 5"),
-        ]
-        for change, words in cases:
-            with self.assertRaises(tm.TMError, msg=change) as cm:
-                plan(**change)
-            self.assertIn(words, str(cm.exception), change)
+    def test_a_seeded_run_is_reproducible(self):
+        code, first, err = self.run_tm("run", "--write")
+        self.assertEqual((code, err), (0, ""))
+        saved = self.read("timemachine.json")
+        self.assertEqual(self.run_tm("run", "--write")[1], first)
+        self.assertEqual(self.read("timemachine.json"), saved)
+        doc = json.loads(saved)
+        replays = doc["replays"]
+        self.assertEqual(replays["counts"], {"take_profit": 1796, "stop": 7976, "open": 228})
+        self.assertEqual((replays["count"], replays["seed"], replays["bars"], replays["net_winners"], replays["average_r"]),
+                         (10000, 19, 96, 1954, "-0.4299"))
+        self.assertEqual(replays["share_pct"], {"take_profit": "17.96", "stop": "79.76", "open": "2.28"})
+        self.assertEqual(doc["pool"], {"days": 60, "usable": 60, "from": "2026-10-23", "to": "2026-12-21", "left_out": []})
+        self.assertEqual((doc["created_by"], doc["created_ms"], doc["offline"], doc["symbol"], doc["day"], doc["entered_ms"]),
+                         ("trader-timemachine", at(NOW), "2026-12-60d", "BTCUSDT", "2026-12-22", at("2026-12-22 15:40Z")))
 
-    def test_entry_bar_or_entry_time_alone(self):
-        self.assertEqual(plan(entry_time=None)["entry_time"], "10:15 AM")
-        self.assertEqual(plan(entry_bar=None)["entry_bar"], 8)
-        self.assertEqual(plan(entry_time="10:15", entry_bar=None)["entry_bar"], 8)
-        self.assertEqual(plan(entry_time="10:15am", entry_bar=None)["entry_bar"], 8)
+    def test_another_seed_gives_other_replays_and_the_same_past(self):
+        one, two = self.machine(count=300, days=25), self.machine(count=300, days=25, seed=7)
+        self.assertNotEqual(one["replays"]["counts"], two["replays"]["counts"])
+        self.assertEqual(one["past"], two["past"])
 
-    def test_until_cuts_the_replay(self):
-        doc = machine(until="15:55", replays=500)
-        m = doc["mc"]
-        self.assertEqual((m["until"], m["bars_left"], m["band_times"][-1]), ("15:55", 68, "15:55"))
-        self.assertIn("still open at 3:55 PM", "\n".join(tm.report(doc)))
-        self.assertEqual(machine(until="3:55 PM", replays=500)["mc"], m)
-        for bad, words in (("10:15 AM", "nothing to replay"), ("16:05", "no later than 4:00 PM"),
-                           ("15:57", "5-minute grid"), ("noon", "New York time")):
-            with self.assertRaises(tm.TMError) as cm:
-                machine(until=bad, replays=10)
-            self.assertIn(words, str(cm.exception), bad)
+    def test_the_figures_are_the_exit_planners(self):
+        doc = self.machine()
+        self.assertEqual((doc["qty"], doc["net_risk"], doc["reward_risk"]),
+                         (GOOD["figures"]["qty"], GOOD["figures"]["net_risk"], GOOD["reward_risk"]))
 
-    def test_an_entry_outside_its_bar_is_flagged(self):
-        doc = machine(plan(entry=368.0, stop=362.0, target=374.0), replays=200)
-        self.assertIn("outside that bar's range", doc["warnings"][0])
+    def test_the_past_check(self):
+        past = self.machine()["past"]
+        self.assertEqual({key: past[key] for key in ("days", "traded", "no_trigger", "no_data", "refused", "unfinished",
+                                                     "counts", "net_winners", "average_r")},
+                         {"days": 42, "traded": 27, "no_trigger": 15, "no_data": 0, "refused": 0, "unfinished": 0,
+                          "counts": {"take_profit": 2, "stop": 19, "open": 6}, "net_winners": 5, "average_r": "-0.4908"})
+        self.assertEqual(past["trades"][1], {
+            "day": "2026-10-27", "entered_ms": past["trades"][1]["entered_ms"], "entry": "80387.48", "stop": "80146.50",
+            "take_profit": "81433.85", "outcome": "open", "r": "0.7478"})
+        self.assertTrue(all(tm.opening_range(trade["day"]) for trade in past["trades"]))    # New York weekdays only
 
-    def test_stop_rounds_away_from_the_entry(self):
-        self.assertEqual(tm.cents_away(358.325, True), 358.32)
-        self.assertEqual(tm.cents_away(358.325, False), 358.33)
-        self.assertEqual(tm.cents_away(354.4700012207031, True), 354.47)
-        self.assertEqual(tm.cents_away(354.46999999999997, True), 354.47)
+    def test_a_past_day_gets_the_plan_the_exit_planner_would_have_made(self):
+        for stop, target in (("or-mid", "2R"), ("or-low", "1.5R"), ("pct:1", "2R"), ("atr:1.5", "3R")):
+            self.write("plan.json", dict(GOOD, stop_rule=stop, target_rule=target))
+            trades = {trade["day"]: trade for trade in self.machine(days=25)["past"]["trades"]}
+            for day in ("2026-12-09", "2026-12-16"):
+                late = day + " 23:59Z"
+                self.run_script(entry, "check", "BTCUSDT", "--offline", AUTUMN, "--now", late, "--write")
+                code, out, err = self.run_script(exitp, "plan", "--offline", AUTUMN, "--now", late, "--stop", stop,
+                                                 "--target", target, "--json")
+                self.assertEqual((code, err), (0, ""))
+                plan = json.loads(out)
+                self.assertEqual([plan[key] for key in ("entry", "stop", "take_profit")] + [plan["trigger"]["closed_ms"]],
+                                 [trades[day][key] for key in ("entry", "stop", "take_profit", "entered_ms")])
 
-    def test_the_stop_rule_is_worked_out_when_not_given(self):
-        rule = machine(plan(stop_rule=None), replays=100)["history"]["rule"]
-        self.assertEqual(rule["stop_rule"], "or_mid")
-        rule = machine(plan(stop_rule=None, stop=354.47, target=373.89), replays=100)["history"]["rule"]
-        self.assertEqual((rule["stop_rule"], rule["target_r"]), ("or_low", 1.0))
-        rule = machine(plan(stop_rule="atr", stop=360.0, target=372.54), replays=100)["history"]["rule"]
-        self.assertEqual((rule["stop_rule"], rule["stop_pct"], rule["target_r"]), ("pct", 1.1478, 2.0))
+    def test_nothing_after_the_entry_is_read(self):
+        source = Answers(RECORDED)
+        now = at("2026-12-22 23:00Z")
+        tm.time_machine(tm.read_plan("trader/plan.json", now), tm.read_config("none"), source, now, count=1)
+        self.assertEqual(max(last for _, last in source.asked), at("2026-12-22 15:40Z") - 1)
 
-    def test_a_setup_other_than_orb_skips_the_history(self):
-        doc = machine(plan(setup="flag"), replays=200)
-        self.assertIsNone(doc["history"]["rule"])
-        self.assertIn("orb", doc["history"]["note"])
-        self.assertEqual(doc["mc"]["pool_sessions"], 59)
-        self.assertIn("History: skipped", "\n".join(tm.report(doc)))
-
-    def test_a_sell_plan_mirrors_the_rules(self):
-        doc = machine(plan(side="sell", stop=370.04, target=358.32, stop_rule="or_high"), replays=2000)
-        m = doc["mc"]
-        self.assertAlmostEqual(m["p_target"] + m["p_stop"] + m["p_neither"], 1.0, places=6)
-        self.assertEqual(m["r_at_target"], 1.0)
-        self.assertEqual(doc["history"]["rule"]["stop_rule"], "or_high")
-        for t in doc["history"]["trades"]:
-            self.assertTrue(t["target"] < t["entry"] < t["stop"], t)
-        self.assertIn("below the entry", "\n".join(tm.report(doc)))
-
-    def test_the_verdict_thresholds_at_1r(self):
-        # 1R: the target's share of the replays that hit one side against 50 %
-        self.assertTrue(tm.verdict({"p_target": 0.30, "p_stop": 0.26}).startswith("Close to a coin flip"))
-        self.assertTrue(tm.verdict({"p_target": 0.40, "p_stop": 0.30}).startswith("Leans toward the target"))
-        self.assertTrue(tm.verdict({"p_target": 0.20, "p_stop": 0.30}).startswith("Leans toward the stop"))
-        self.assertTrue(tm.verdict({"p_target": 0.60, "p_stop": 0.30}).startswith("Strongly toward the target"))
-        self.assertEqual(tm.verdict({"p_target": 0.10, "p_stop": 0.60, "r_at_target": 1.0}),
-                         "Strongly toward the stop: target first 10.0 % vs stop first 60.0 %.")
-        self.assertEqual(tm.verdict({"p_target": 0.0, "p_stop": 0.0, "until": "15:55"}),
-                         "No replay reached the target or the stop by 3:55 PM: the price at 3:55 PM decides every one.")
-
-    def test_a_2r_target_is_judged_against_its_break_even(self):
-        # the live TSLA run of 2026-10-20 (entry 370.58, stop 367.06, 2R target 377.62): it needs 33 %, got 32 %
-        mc = {"p_target": 0.241, "p_stop": 0.505, "p_neither": 0.254, "r_at_target": 2.0, "avg_R": 0.095}
-        self.assertEqual(tm.verdict(mc), "Close to break-even: at 2R the target has to come first in 33 % of the "
-                                         "replays that hit one side; it did in 32 % (target first 24.1 % vs stop "
-                                         "first 50.5 %).")
-        self.assertEqual(tm.verdict_notes(mc), [])
-        lean = dict(mc, p_target=0.15, p_stop=0.55)
-        self.assertTrue(tm.verdict(lean).startswith("Leans toward the stop: at 2R the target has to come first in "
-                                                    "33 % of the replays that hit one side; it did in 21 %"))
-        self.assertEqual(tm.verdict_notes(lean), ["Average R is +0.095 all the same: the replays that hit neither "
-                                                  "pull it the other way."])
-        self.assertTrue(tm.verdict(dict(mc, p_target=0.30, p_stop=0.40)).startswith("Leans toward the target"))
-        self.assertTrue(tm.verdict(dict(mc, p_target=0.40, p_stop=0.40)).startswith("Strongly toward the target"))
-        self.assertIn("at 1.5R the target has to come first in 40 %", tm.verdict(dict(mc, r_at_target=1.5)))
-
-    def test_2r_on_the_fixture_near_break_even(self):
-        # stop 362.00, 2R target 368.54: 33.5 % vs 62.4 % looks lopsided, but 2R only needs a third
-        doc = machine(plan(stop=362.0, target=368.54, stop_rule="pct"))
-        m = doc["mc"]
-        self.assertEqual((m["r_at_target"], m["p_target"], m["p_stop"], m["avg_R"]), (2.0, 0.3345, 0.6238, 0.068))
-        self.assertEqual(doc["verdict"], "Close to break-even: at 2R the target has to come first in 33 % of the "
-                                         "replays that hit one side; it did in 35 % (target first 33.5 % vs stop "
-                                         "first 62.4 %).")
-        self.assertEqual(doc["verdict_notes"], [])
-
-    def test_2r_on_the_fixture_a_clear_lean(self):
-        # the reel's entry and stop with a 2R target 375.90: the target first only 4.0 % vs stop first 25.6 %
-        doc = machine(plan(target=375.90))
-        m = doc["mc"]
-        self.assertEqual((m["r_at_target"], m["p_target"], m["p_stop"], m["p_neither"], m["avg_R"]),
-                         (2.0, 0.0397, 0.2558, 0.7045, 0.042))
-        self.assertEqual(doc["verdict"], "Strongly toward the stop: at 2R the target has to come first in 33 % of "
-                                         "the replays that hit one side; it did in 13 % (target first 4.0 % vs stop "
-                                         "first 25.6 %).")
-        self.assertEqual(doc["verdict_notes"], [
-            "70.5 % of the replays hit neither by 4:00 PM; the price at 4:00 PM decides those.",
-            "Average R is +0.042 all the same: the replays that hit neither pull it the other way."])
-        text = "\n".join(tm.report(doc))
-        self.assertIn(doc["verdict"] + "\n" + doc["verdict_notes"][0] + "\n" + doc["verdict_notes"][1], text)
-
-
-class Network(unittest.TestCase):
-    def setUp(self):
-        self.calls, self.sleeps = [], []
-        self._get, self._sleep = tm._get, tm._sleep
-        tm._sleep = self.sleeps.append
-
-    def tearDown(self):
-        tm._get, tm._sleep = self._get, self._sleep
-
-    def answer(self, codes):
-        codes = list(codes)
-
-        def fake(url, timeout=20):
-            self.calls.append(url.split(".finance")[0].split("//")[1])
-            code = codes.pop(0)
-            if code != 200:
-                raise urllib.error.HTTPError(url, code, "x", {}, io.BytesIO(b""))
-            return TEXT
-        tm._get = fake
-
-    def test_url_and_user_agent(self):
-        self.assertEqual(tm.chart_url("tsla"),
-                         "https://query2.finance.yahoo.com/v8/finance/chart/TSLA?range=60d&interval=5m")
-        self.assertIn("/chart/BRK-B?", tm.chart_url("brk.b", "query1"))
-        self.assertEqual(tm.UA, "Mozilla/5.0 (compatible; day-trader-skill/2.0; "
-                                "+https://github.com/Jakeschincariol/day-trader-skill)")
-
-    def test_429_waits_retries_then_falls_back_to_query1(self):
-        self.answer([429, 429, 200])
-        self.assertEqual(tm.fetch_chart("TSLA"), TEXT)
-        self.assertEqual(self.calls, ["query2", "query2", "query1"])
-        self.assertEqual(self.sleeps, [tm.BACKOFF, tm.PAUSE])
-
-    def test_one_429_then_ok(self):
-        self.answer([429, 200])
-        self.assertEqual(tm.fetch_chart("TSLA"), TEXT)
-        self.assertEqual(self.calls, ["query2", "query2"])
-
-    def test_5xx_falls_back(self):
-        self.answer([503, 200])
-        self.assertEqual(tm.fetch_chart("TSLA"), TEXT)
-        self.assertEqual(self.calls, ["query2", "query1"])
-
-    def test_rate_limited_everywhere_is_one_plain_line(self):
-        self.answer([429, 429, 429, 429])
-        with self.assertRaises(tm.TMError) as cm:
-            tm.fetch_chart("TSLA")
-        self.assertIn("rate limiting", str(cm.exception))
-
-    def test_404(self):
-        self.answer([404])
-        with self.assertRaises(tm.TMError) as cm:
-            tm.fetch_chart("ZZZZ")
-        self.assertIn("check the ticker", str(cm.exception))
-
-    def test_run_over_the_network_path(self):
-        self.answer([200])
-        d = tempfile.mkdtemp()
-        try:
-            p = os.path.join(d, "plan.json")
-            with open(p, "w") as fh:
-                json.dump(PLAN, fh)
-            code, text, _ = run(["run", "--plan", p, "--now", NOW, "--replays", "300"])
-            self.assertEqual(code, 0)
-            self.assertEqual(self.calls, ["query2"])
-        finally:
-            shutil.rmtree(d)
-
-
-class Cli(unittest.TestCase):
-    def setUp(self):
-        self.d = tempfile.mkdtemp()
-        self.plan = os.path.join(self.d, "trader", "plan.json")
-        os.makedirs(os.path.dirname(self.plan))
-        with open(self.plan, "w") as fh:
-            json.dump(PLAN, fh, indent=2)
-        self.out = os.path.join(self.d, "trader", "timemachine.json")
-
-    def tearDown(self):
-        shutil.rmtree(self.d)
-
-    def test_run_with_the_plan_end_to_end(self):
-        code, text, err = run(["run", "--plan", self.plan, "--offline", TSLA, "--now", NOW, "--write", self.out])
-        self.assertEqual(code, 0, err)
-        self.assertIn("target first   29.4 %", text)
-        self.assertIn("Close to a coin flip: target first 29.4 % vs stop first 25.5 %.", text)
-        self.assertIn("Wrote %s." % self.out, text)
-        self.assertIn("/trader-budget", text)
-        with open(self.out) as fh:
-            doc = json.load(fh)
-        self.assertEqual(sorted(k for k in ("plan", "mc", "history") if k in doc), ["history", "mc", "plan"])
-        self.assertEqual(doc["created_by"], "trader-timemachine")
-        self.assertEqual(doc["source"], "offline")
-        self.assertEqual((doc["mc"]["p_target"], doc["mc"]["avg_R"]), (0.2938, 0.034))
-        self.assertEqual(sha(doc["mc"]["sample_paths"]), SIM_PATHS)
-        self.assertEqual((doc["history"]["triggered"], doc["history"]["avg_R"]), (33, -0.062))
-        self.assertEqual(doc["plan"]["from"], self.plan)
-
-    def test_json_output(self):
-        code, text, _ = run(["run", "--plan", self.plan, "--offline", TSLA, "--now", NOW, "--json"])
+    def test_the_words(self):
+        code, out, _ = self.run_tm("run", "--replays", "500")
         self.assertEqual(code, 0)
-        doc = json.loads(text)
-        self.assertEqual(doc["mc"]["p_stop"], 0.2548)
-        self.assertNotIn("sample_paths", doc["mc"])
-        self.assertEqual(doc["verdict"][:20], "Close to a coin flip")
-        self.assertFalse(os.path.exists(self.out))
+        for says in ("BTCUSDT", "45617.63", "45379.10", "46417.81", "Max Hold 480 minutes", "500 replays", "seed 19",
+                     "60 usable days", "after fees and slippage", "42 New York weekdays", "27 trades", "Average R",
+                     "toward the stop: at a net 2R", "33.3%", "not a prediction", "Nothing was placed", "/trader-budget"):
+            self.assertIn(says, out)
+        shown = [D(found) for found in re.findall(r"(?:first|open) +([0-9.]+)%", out)]
+        self.assertEqual((len(shown), sum(shown)), (3, D(100)))
 
-    def test_the_plan_as_flags_matches_the_file(self):
-        code, text, err = run(["run", "--symbol", "tsla", "--date", "2026-10-19", "--entry", "364.18",
-                               "--stop", "358.32", "--target", "370.04", "--entry-time", "10:15 AM",
-                               "--offline", TSLA, "--now", NOW, "--json"])
-        self.assertEqual(code, 0, err)
-        doc = json.loads(text)
-        self.assertEqual((doc["mc"]["p_target"], doc["mc"]["p_green"]), (0.2938, 0.5168))
-        self.assertEqual(doc["plan"]["stop_rule"], "or_mid")
-        self.assertEqual((doc["history"]["target"], doc["history"]["stop"], doc["history"]["avg_R"]), (13, 15, -0.062))
-        code, _, err = run(["run", "--symbol", "TSLA", "--entry", "364.18", "--offline", TSLA])
-        self.assertEqual(code, 1)
-        self.assertIn("--stop", err)
+    def test_the_chart_draws_a_saved_run(self):
+        self.run_tm("run", "--replays", "50", "--days", "20", "--write")
+        code, drawn, err = self.run_script(tm, "chart", "--from")
+        self.assertEqual((code, err), (0, ""))
+        for says in ("46417.81 |", "45379.10 |", "45617.63 |", "take-profit", "15:40", "23:40  UTC", "* median"):
+            self.assertIn(says, drawn)
+        self.assertEqual(self.run_tm("chart", "--replays", "50", "--days", "20")[1], drawn)
+        for doc in ({}, {"bands": 5}, dict(GOOD), "[]", "{"):
+            self.write("timemachine.json", doc)
+            code, out, err = self.run_script(tm, "chart", "--from")
+            self.assertEqual((code, out, len(err.splitlines())), (1, "", 1), err)
 
-    def test_offline_folder_and_default_paths(self):
-        shutil.copy(TSLA, self.d)
-        cwd = os.getcwd()
-        os.chdir(self.d)
-        try:
-            code, text, err = run(["run", "--offline", ".", "--now", NOW, "--replays", "500", "--write"])
-            self.assertEqual(code, 0, err)
-            self.assertTrue(os.path.exists(os.path.join("trader", "timemachine.json")))
-            code, text, err = run(["chart", "--from"])
-            self.assertEqual(code, 0, err)
-            self.assertIn("* median", text)
-            with open(os.path.join("trader", "timemachine.json")) as fh:
-                self.assertEqual(json.load(fh)["mc"]["replays"], 500)
-        finally:
-            os.chdir(cwd)
 
-    def test_errors_are_one_plain_line(self):
-        for argv in (["run", "--plan", os.path.join(self.d, "nope.json")],
-                     ["run", "--plan", self.plan, "--offline", os.path.join(self.d, "missing.json.gz")],
-                     ["run", "--plan", self.plan, "--offline", TSLA, "--until", "9:00"],
-                     ["chart", "--from", os.path.join(self.d, "nope.json")]):
-            code, text, err = run(argv)
-            self.assertEqual(code, 1, argv)
-            self.assertEqual(len(err.strip().splitlines()), 1, err)
-            self.assertTrue(err.startswith("timemachine.py: "), err)
-            self.assertNotIn("Traceback", err)
-        self.assertEqual(run([])[0], 1)
+class Shares(unittest.TestCase):
+    def test_the_three_shares_always_sum_to_100(self):
+        for counts in ((1, 1, 1), (1, 0, 0), (2, 1, 0), (1, 5, 1), (3333, 3333, 3334), (1, 1, 99999), (7, 11, 13)):
+            shares = tm.shares(dict(zip(tm.OUTCOMES, counts)))
+            self.assertEqual(sum(D(share) for share in shares.values()), 100, counts)
+            for name, count in zip(tm.OUTCOMES, counts):
+                self.assertLess(abs(D(shares[name]) - D(count) * 100 / sum(counts)), D("0.01"))
+        self.assertEqual(tm.shares({"take_profit": 1, "stop": 5, "open": 1}),
+                         {"take_profit": "14.29", "stop": "71.43", "open": "14.28"})
 
-    def test_chart(self):
-        run(["run", "--plan", self.plan, "--offline", TSLA, "--now", NOW, "--write", self.out])
-        code, text, _ = run(["chart", "--from", self.out])
-        self.assertEqual(code, 0)
-        lines = text.splitlines()
-        self.assertIn("2,000 replay paths from the 10:15 AM entry (seed 19)", lines[0])
-        self.assertTrue(any(l.startswith("   370.04 |") and l.endswith("  target") for l in lines))
-        self.assertTrue(any(l.startswith("   358.32 |") and l.endswith("  stop") for l in lines))
-        self.assertTrue(any(l.startswith("   364.18 |*") and l.endswith("  entry") for l in lines))
-        self.assertIn("10:15", text)
-        self.assertIn("4:00", text)
-        self.assertEqual(lines[-2:], ["Close to a coin flip: target first 29.4 % vs stop first 25.5 %.",
-                                      "45.1 % of the replays hit neither by 4:00 PM; the price at 4:00 PM decides those."])
-        code, again, _ = run(["chart", "--plan", self.plan, "--offline", TSLA, "--now", NOW])
-        self.assertEqual(again, text)
+
+class Made(Command):
+    """Bars made up so that the answer is known: every day is flat at 1000 but for the slots a test names.
+    Drawn from 25 days, 17 of them New York weekdays, to keep the tests quick.
+
+    The plan buys at 1000.50 (trigger 1000) at 15:40, with the stop at 990 and the take-profit at 1020."""
+    PLAN = dict(GOOD, setup="level", opening_range=None, trigger=dict(GOOD["trigger"], price="1000"), entry="1000.50",
+                stop="990.00", take_profit="1020.00", stop_rule="pct:1", target_rule="price:1020")
+
+    def setUp(self):
+        super().setUp()
+        self.write("plan.json", self.PLAN)
+
+    def machine(self, rows, days=25, **run):
+        return super().machine(rows, days=days, **run)
+
+    def rows(self, slots=None, days=26, gaps=(), skip=()):
+        """`slots` maps HH:MM to that bar's (o, h, l, c) on every day before the plan's. `gaps` are moments, and
+        `skip` numbers of days back, with no bar."""
+        slots = {tm.parse_hhmm(name) // 5: bar for name, bar in (slots or {}).items()}
+        gaps, today, rows = {at(moment) for moment in gaps}, at("2026-12-22 00:00Z"), []
+        for back in range(days, -1, -1):
+            for slot in range(288 if back else 188):
+                open_ms = today - back * DAY + slot * BAR
+                if open_ms not in gaps and back not in skip:
+                    rows.append(kline(open_ms, *(slots.get(slot, (1000,) * 4) if back else (1000,) * 4)))
+        return rows
+
+    def outcome(self, slots, **over):
+        self.write("plan.json", dict(self.PLAN, **over))
+        doc = self.machine(self.rows(slots))
+        counts = doc["replays"]["counts"]
+        self.assertIn(20, counts.values())          # every day is the same, so every replay is
+        return next(name for name in counts if counts[name] == 20), doc
+
+    def test_a_bar_is_drawn_from_its_own_utc_time_of_day(self):
+        spike = (1000, 1021, 1000, 1000)
+        self.assertEqual(self.outcome({"15:40": spike})[0], "take_profit")    # the first bar after the entry
+        self.assertEqual(self.outcome({"23:35": spike})[0], "take_profit")    # the 96th, the last of Max Hold
+        self.assertEqual(self.outcome({"15:35": spike})[0], "open")           # the entry's own bar
+        self.assertEqual(self.outcome({"23:40": spike})[0], "open")
+
+    def test_max_hold_crosses_midnight(self):
+        dip = (1000, 1000, 989, 1000)
+        self.assertEqual(self.outcome({"00:05": dip})[0], "open")
+        self.assertEqual(self.outcome({"00:05": dip}, max_hold_minutes=505)[0], "open")      # its last bar is 00:00's
+        self.assertEqual(self.outcome({"00:05": dip}, max_hold_minutes=510)[0], "stop")
+
+    def test_the_outcomes_are_net_and_follow_the_fill_rules(self):
+        outcome, doc = self.outcome({"16:00": (1000, 1021, 1000, 1000)})
+        self.assertEqual((outcome, doc["replays"]["average_r"]), ("take_profit", doc["reward_risk"]))
+        outcome, doc = self.outcome({"16:00": (1000, 1021, 990, 1000)})                 # both touched: the stop
+        self.assertEqual((outcome, doc["replays"]["average_r"]), ("stop", "-1.0000"))
+        outcome, doc = self.outcome({"16:00": (1000, 1020, 1000, 1000)})                # not strictly past
+        self.assertEqual(outcome, "open")
+        self.assertEqual(self.outcome({"16:00": (980, 980, 980, 980)})[0], "stop")      # opened under the stop
+        self.assertLess(D(self.outcome({"16:00": (980, 980, 980, 980)})[1]["replays"]["average_r"]), D("-1.5"))
+
+    def test_a_trade_still_open_is_sold_at_the_last_close(self):
+        _, doc = self.outcome({"23:35": (1000, 1010, 1000, 1010)})
+        filters = tm.fetch_pairs(Answers([]), ["BTCUSDT"])["BTCUSDT"]["filters"]
+        costs = {name: tm.DEFAULTS[name] for name in tm.COSTS}
+        trade = exitp.assess(D("1000.50"), D("990.00"), D("1020.00"), D(doc["qty"]), filters, costs)
+        # sold at 1010, less 0.05% slippage, less the 0.1% taker fee
+        pnl = trade["exit_qty"] * D(1010) * D("0.9995") * D("0.999") - trade["cost"]
+        self.assertLess(abs(D(doc["replays"]["average_r"]) - pnl / trade["net_risk"]), D("0.0002"))
+        self.assertEqual((doc["replays"]["net_winners"], doc["replays"]["share_pct"]["open"]), (20, "100.00"))
+        self.assertIn("No replay reached", doc["verdict"])
+        _, flat = self.outcome({})
+        self.assertLess(D(flat["replays"]["average_r"]), 0)      # a flat price still pays the costs
+        self.assertEqual(flat["replays"]["net_winners"], 0)
+
+    def test_a_thin_pool_is_refused_in_one_plain_line(self):
+        folder = "fixture"
+        os.makedirs(folder)
+        with open(os.path.join(folder, "exchangeInfo.json"), "w", encoding="utf-8") as fh:
+            fh.write(json.dumps(INFO, default=str))
+        rows = self.rows(days=61, skip=range(20, 61))            # 19 whole days, the first with no bar before it
+        with open(os.path.join(folder, "klines-BTCUSDT-5m.json"), "w", encoding="utf-8") as fh:
+            json.dump({"start_ms": rows[0][0], "end_ms": at(NOW), "klines": rows}, fh)
+        said = self.refused(folder=folder)
+        self.assertEqual(said, "only 18 usable days of BTCUSDT in the 60 before 2026-12-22 (a usable day has every "
+                               "5-minute bar): the Time Machine needs at least 20")
+
+    def test_twenty_usable_days_are_enough(self):
+        self.assertEqual(self.machine(self.rows(skip=range(22, 27)))["pool"]["usable"], 20)
+        with self.assertRaisesRegex(tm.TimeMachineError, "only 19 usable days"):
+            self.machine(self.rows(skip=range(21, 27)))
+        with self.assertRaisesRegex(tm.TimeMachineError, "only 19 usable days"):
+            self.machine(self.rows(), days=19)
+
+    def test_a_day_with_a_gap_is_left_out(self):
+        pool = self.machine(self.rows(gaps=["2026-12-01 03:00Z", "2026-12-05 23:55Z"]))["pool"]
+        # Dec 6 has all its bars, but its first one has no close before it
+        self.assertEqual((pool["usable"], pool["left_out"]), (22, ["2026-12-01", "2026-12-05", "2026-12-06"]))
+
+    def test_a_level_plan_is_checked_at_the_same_time_on_every_day(self):
+        past = self.machine(self.rows({"16:00": (1000, 1021, 1000, 1000)}))["past"]
+        self.assertEqual((past["days"], past["traded"], past["counts"]["take_profit"]), (25, 25, 25))
+        self.assertEqual({key: past["trades"][0][key] for key in ("day", "entry", "stop", "take_profit")},
+                         {"day": "2026-11-27", "entry": "1000.50", "stop": "990.00", "take_profit": "1020.00"})
+        self.assertEqual(past["trades"][0]["entered_ms"], at("2026-11-27 15:40Z"))
+
+    def test_past_days_with_missing_bars_or_an_unfinished_hold(self):
+        spike = {"16:00": (1000, 1021, 1000, 1000)}
+        # no trigger bar on Dec 1; on Dec 3 every bar after 15:45 is missing, so it is sold at the last one there is
+        gaps = ["2026-12-01 15:35Z"] + [tm.iso(at("2026-12-03 15:45Z") + k * BAR) for k in range(96)]
+        past = self.machine(self.rows(spike, gaps=gaps))["past"]
+        self.assertEqual((past["no_data"], past["counts"]), (1, {"take_profit": 23, "stop": 0, "open": 1}))
+        self.write("plan.json", dict(self.PLAN, max_hold_minutes=1445))   # yesterday's ends 5 minutes after today's entry
+        past = self.machine(self.rows(spike))["past"]
+        self.assertEqual((past["unfinished"], past["traded"]), (1, 24))
+
+    def test_a_past_stop_the_exit_planner_would_refuse(self):
+        self.write("plan.json", dict(self.PLAN, stop_rule="atr:1"))       # a flat price has no range: no room at all
+        past = self.machine(self.rows())["past"]
+        self.assertEqual((past["refused"], past["traded"], past["trades"]), (25, 0, []))
+
+    def test_quiet_hours_end_and_start_the_past_triggers(self):
+        self.write("plan.json", dict(self.PLAN, setup="orb", stop_rule="pct:1"))
+        rows = self.rows({"16:00": (1000, 1001, 1000, 1001)})             # closes over the flat range at 16:05
+        self.assertEqual(self.machine(rows)["past"]["traded"], 17)
+        for hours, traded in (({"no_entries_after": "16:05"}, 0), ({"no_entries_after": "16:10"}, 17),
+                              ({"no_entries_before": "16:05"}, 17), ({"no_entries_before": "16:10"}, 0)):
+            past = self.machine(rows, config=hours)["past"]
+            self.assertEqual((past["traded"], past["no_trigger"]), (traded, 17 - traded), hours)
+
+    def test_an_opening_range_bar_missing(self):
+        self.write("plan.json", dict(self.PLAN, setup="orb", stop_rule="pct:1"))
+        self.assertEqual(self.machine(self.rows(gaps=["2026-12-01 14:35Z"]))["past"]["no_data"], 1)
+
+
+class Verdict(unittest.TestCase):
+    def say(self, take_profit, stop, still_open, reward_risk, average="-0.1000"):
+        counts = {"take_profit": take_profit, "stop": stop, "open": still_open}
+        return tm.verdict({"count": sum(counts.values()), "counts": counts, "share_pct": tm.shares(counts),
+                           "average_r": average}, D(reward_risk), 480)
+
+    def test_the_thresholds_count_the_reward(self):
+        for counts, reward_risk, head in (
+                ((54, 46, 0), "1", "Close to a coin flip"), ((55, 45, 0), "1", "Leans toward the take-profit"),
+                ((45, 55, 0), "0.9999", "Leans toward the stop"), ((65, 35, 0), "1", "Strongly toward the take-profit"),
+                ((35, 65, 0), "1", "Strongly toward the stop"), ((33, 67, 0), "2", "Close to break-even"),
+                ((40, 60, 0), "2", "Leans toward the take-profit"), ((10, 90, 0), "2", "Strongly toward the stop")):
+            self.assertTrue(self.say(*counts, reward_risk)[0].startswith(head), (counts, reward_risk))
+
+    def test_the_notes(self):
+        self.assertEqual(self.say(30, 30, 40, "1")[1], [])
+        self.assertIn("41.00% of the replays were still open", self.say(30, 29, 41, "1")[1][0])
+        self.assertIn("Average R is -0.100 all the same", self.say(65, 35, 0, "1")[1][0])
+        self.assertEqual(self.say(65, 35, 0, "1", "0.1000")[1], [])
+
+    def test_a_plan_that_cannot_win(self):
+        self.assertIn("cannot win", self.say(90, 10, 0, "-0.17")[0])
+
+
+class Refusals(Command):
+    def test_the_plan(self):
+        def said(**over):
+            self.write("plan.json", dict(GOOD, **over))
+            return self.refused()
+        trigger = GOOD["trigger"]
+        for over, says in (
+                ({"symbol": "TSLA"}, "not a USDT Pair"), ({"symbol": None}, "not a USDT Pair"),
+                ({"setup": "gap"}, "make a new plan"), ({"trigger": None}, "make a new plan"),
+                ({"day": "2026-12-21"}, "2026-12-21, not today"), ({"max_hold_minutes": 481}, "multiple of 5"),
+                ({"max_hold_minutes": "480"}, "multiple of 5"), ({"max_hold_minutes": 10085}, "7 days"),
+                ({"stop": 45379.1}, "not a price in quotes"), ({"stop": "45379.101"}, "tick"),
+                ({"stop": "45700.00"}, "a long trade needs"), ({"entry": "45617.64"}, "entry_buffer_pct"),
+                ({"stop_rule": None}, "stop_rule"), ({"target_rule": "high"}, "target_rule"),
+                ({"stop_rule": "pct:x"}, "stop_rule"), ({"trigger": dict(trigger, closed_ms=trigger["closed_ms"] + 1)}, "5-minute bar"),
+                ({"trigger": dict(trigger, closed_ms=trigger["closed_ms"] + BAR)}, "before the entry triggered")):
+            self.assertIn(says, said(**over), over)
+        self.write("plan.json", {"symbol": "TSLA", "side": "buy", "entry": 364.18, "stop": 358.32, "flat_by": "15:55"})
+        self.refused()
+        os.remove(os.path.join("trader", "plan.json"))
+        self.assertIn("run /trader-exit first", self.refused())
+
+    def test_a_trigger_binance_does_not_have(self):
+        self.write("plan.json", dict(GOOD, trigger=dict(GOOD["trigger"], price="45594.831")))   # the same limit
+        self.assertIn("not the close of BTCUSDT's 2026-12-22T15:35:00Z bar", self.refused())
+
+    def test_a_price_given_by_hand_starts_at_the_last_closed_bar(self):
+        self.write("plan.json", dict(GOOD, trigger=dict(GOOD["trigger"], open_ms=None, closed_ms=None)))
+        self.assertEqual(self.machine(now="2026-12-22 15:44Z")["entered_ms"], at("2026-12-22 15:40Z"))
+
+    def test_the_command_line(self):
+        for argv, says in ((["--replays", "0"], "--replays"), (["--replays", "many"], "--replays"),
+                           (["--days", "0"], "--days"), (["--days", "366"], "--days"), (["--seed", "-1"], "--seed")):
+            self.assertIn(says, self.refused(*argv))
+        self.assertIn("no time zone", self.refused(now="2026-12-22 15:41"))
+        code, _, err = self.run_script(tm, "run", "--offline", AUTUMN)
+        self.assertEqual((code, err.strip()), (1, "--offline needs --now"))
+
+    def test_the_config(self):
+        for config, says in (({"taker_fee_pct": None}, "taker_fee_pct"), ({"slippage_pct": 100}, "below 100"),
+                             ({"max_order_usdt": 0}, "max_order_usdt"), ({"max_order_usdt": 0.1}, "too small"),
+                             ({"no_entries_after": "9:00"}, "no_entries_after"),
+                             ({"no_entries_before": "10:00", "no_entries_after": "09:00"}, "earlier than")):
+            self.write("config.json", config)
+            self.assertIn(says, self.refused(), config)
+
+    def test_a_write_that_fails(self):
+        for path, says in (("folder", ".json"), (os.path.join("trader", "plan.json", "tm.json"), "can't write")):
+            code, out, err = self.run_tm("run", "--replays", "1", "--days", "20", "--write", path)
+            self.assertEqual((code, out, len(err.splitlines())), (1, "", 1), err)
+            self.assertIn(says, err)
+
+
+class SkillDoc(unittest.TestCase):
+    def test_skill_md(self):
+        with open(os.path.join(ROOT, "trader-timemachine", "SKILL.md"), encoding="utf-8") as fh:
+            text = fh.read()
+        with open(os.path.join(ROOT, "trader-risk", "SKILL.md"), encoding="utf-8") as fh:
+            risk = fh.read()
+        self.assertEqual(text[text.index("## Safety"):], risk[risk.index("## Safety"):])
+        low = " ".join(text.lower().split())
+        for must in ("not a prediction", "day trading loses most people money", "/trader-exit", "/trader-budget",
+                     "max hold", "net of fees and slippage", "new york weekdays", "20 usable days", "seed", "binance",
+                     "17.96%", "79.76%", "2.28%", "-0.430", "coin flip"):
+            self.assertIn(must, low)
+        for gone in ("yahoo", "nyse", "tsla", "the close,", "a share", "--until", "--window", "4:00 pm", "earnings"):
+            self.assertNotIn(gone, low)
 
 
 if __name__ == "__main__":

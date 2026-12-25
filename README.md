@@ -19,8 +19,8 @@ One scans the charts for setups. Another tracks breaking news on
 every stock you watch. One watches a setup bar by bar and tells you the moment
 to get in, and another sets your stop and your target before you do. And the
 craziest one is the Time Machine: before you risk a dollar, it replays the
-rest of the session 10,000 times from the stock's own recent bars, plus every
-past day the same setup fired, and tells you the honest odds.
+trade 10,000 times from the Pair's own recent bars, plus every past day the
+same setup fired, and tells you the honest odds after fees.
 
 And no trade goes through until you say yes. Nothing in this pack can place
 an order on its own. Paper trading is the default.
@@ -90,7 +90,7 @@ Whether getting around a provider's block is allowed where you live is your call
 | `/trader-news` | News Monitor | Tracks breaking news on every stock you watch and flags what moves it. |
 | `/trader-entry` | Entry Timer | Watches a Binance USDT Pair's setup bar by bar and tells you the moment to get in. |
 | `/trader-exit` | Exit Planner | Sets your stop, your take-profit and your Max Hold before you enter, net of fees and slippage, so you know how you get out. |
-| `/trader-timemachine` | Time Machine | Replays every possible outcome of a trade before you risk a dollar: 10,000 simulated sessions plus every past time the setup fired. |
+| `/trader-timemachine` | Time Machine | Replays a planned trade before you risk a dollar: 10,000 runs from the Pair's own bars, plus the same rule on past days, net of fees and slippage. |
 | `/trader-risk` | Risk Manager | Checks every trade against your limits and stops anything over them. |
 | `/trader-budget` | Budget Manager | Sizes each trade to your budget and your max loss, net of fees and slippage, and writes it as one Order List. |
 | `/trader-broker` | Order Executor | Takes one approved order through three Locks and fills it on paper, never without your yes. Live trading is off for now. |
@@ -156,7 +156,7 @@ python3 trader-news/news.py --tickers TSLA --hours 12                  # headlin
 python3 trader-entry/entry.py check BTCUSDT                            # waiting / triggered / expired
 python3 trader-entry/entry.py watch BTCUSDT                            # bar by bar until it triggers
 python3 trader-exit/exit.py plan --write                               # stop, take-profit, Max Hold -> trader/plan.json
-python3 trader-timemachine/timemachine.py run --write                  # 10,000 replays + the history
+python3 trader-timemachine/timemachine.py run --write                  # 10,000 replays + the past check
 python3 trader-budget/size.py --write                                  # -> trader/orders.json
 python3 trader-risk/check.py                                           # PASS / BLOCK per order
 python3 trader-broker/ticket.py show                                   # the tickets, READY or not
@@ -171,14 +171,14 @@ python3 trader-pelosi/ptr.py index --member pelosi                     # her PTR
 python3 -m unittest discover -s tests -v
 ```
 
-The tests run offline, on fixtures cut from real data: TSLA's 5-minute bars
-for the 60 days to October 19 2026, Yahoo's TSLA headlines that morning,
-Binance's bars for the core five Pairs, the House Clerk's 2026 index, real PTR text and
+The tests run offline, on fixtures cut from real data: Yahoo's TSLA headlines
+the morning of October 19 2026, Binance's bars for the core five Pairs (and 64
+days of them for BTCUSDT), the House Clerk's 2026 index, real PTR text and
 real XBRL facts. They reproduce the numbers in the example above, except
-steps 1, 3, 4, 6, 7 and 8: those are from the equities version (`equities-v2`), and
-the scanner, the entry timer, the exit planner, the budget, the risk check and the
-broker now read Binance. The Time Machine and the alerts cannot read the exit
-planner's new file until their own crypto versions land.
+steps 1 and 3 to 8: those are from the equities version (`equities-v2`), and
+the scanner, the entry timer, the exit planner, the Time Machine, the budget, the
+risk check and the broker now read Binance. The alerts cannot read the exit
+planner's new file until their own crypto version lands.
 
 ## Fine print
 
@@ -199,8 +199,8 @@ and no keys. With `"paper": false` the broker refuses every order until Binance'
 official MCP server is confirmed to take an entry with its stop attached.
 
 **The Time Machine is a simulation, not a prediction.** It is built from the
-stock's own last 60 days of 5-minute bars. The future can do things those 60
-days never did: an earnings report, a halt, a headline. Treat its odds as a
+Pair's own last 60 days of 5-minute bars. The future can do things those 60
+days never did: a hack, a halt, a headline. Treat its odds as a
 reality check, never as a promise.
 
 **A stop is a plan, not a guarantee.** In a fast market or across a gap, a
@@ -209,7 +209,7 @@ the stop price.
 
 **The data is free and unofficial.** Yahoo Finance's chart endpoint is not an
 official API: it can lag, change or rate-limit you. The scanner, the entry
-timer and the exit planner read Binance's 5-minute bars, not every tick. Check anything that
+timer, the exit planner and the Time Machine read Binance's 5-minute bars, not every tick. Check anything that
 matters against your broker before you act on it.
 
 **Day-trading rules.** FINRA removed the $25,000 pattern-day-trader minimum
