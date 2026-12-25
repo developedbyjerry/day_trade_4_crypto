@@ -94,7 +94,7 @@ Whether getting around a provider's block is allowed where you live is your call
 | `/trader-risk` | Risk Manager | Checks every trade against your limits and stops anything over them. |
 | `/trader-budget` | Budget Manager | Sizes each trade to your budget and your max loss, net of fees and slippage, and writes it as one Order List. |
 | `/trader-broker` | Order Executor | Takes one approved order through three Locks and fills it on paper, never without your yes. Live trading is off for now. |
-| `/trader-alerts` | Price Alerts | Rings when a price, a stop or the opening bell hits. |
+| `/trader-alerts` | Price Alerts | Rings when a price, a stop, a target or a Max Hold hits, or at a UTC time you set, on Binance prices. |
 | `/trader-analyst` | Earnings Analyst | Reads earnings reports and sums up what changed. |
 | `/trader-pelosi` | Pelosi Tracker | Reads Congress's stock-trade disclosures the minute they are filed. |
 
@@ -105,7 +105,7 @@ what the last one wrote:
 
 ```
 scanner -> news -> entry -> exit -> timemachine -> budget -> risk -> broker   (one trade)
-alerts: stop, target, flat by the close                                       (while it is open)
+alerts: stop, target, Max Hold                                                (while it is open)
 news / analyst / pelosi                                                        (on a schedule)
 ```
 
@@ -141,8 +141,8 @@ An example, the trade in the reel: Tesla, Monday October 19 2026, real data.
 8. **`/trader-broker`** shows you the ticket in plain words. You type yes for
    that exact order. Claude calls the order tool, and Claude's own approval
    prompt asks you one more time. Then it fills on paper.
-9. **`/trader-alerts`** rings on the stop, the target and at 3:55 PM to
-   flatten whatever is still open.
+9. **`/trader-alerts`** rings on the stop, the target and when Max Hold runs
+   out, so you can decide whether to close whatever is still open.
 
 ## The tools
 
@@ -162,7 +162,7 @@ python3 trader-budget/size.py --write                                  # -> trad
 python3 trader-risk/check.py                                           # PASS / BLOCK per order
 python3 trader-broker/ticket.py show                                   # the tickets, READY or not
 python3 trader-broker/ticket.py catch-up                               # paper stops and take-profits that filled since
-python3 trader-alerts/alerts.py add --from-plan                        # stop, target, flat by close
+python3 trader-alerts/alerts.py add --from-plan                        # stop, target, Max Hold
 python3 trader-alerts/alerts.py check                                  # rings what hit, once
 python3 trader-analyst/facts.py TSLA                                   # quarters, growth, EPS
 python3 trader-pelosi/ptr.py index --member pelosi                     # her PTRs this year
@@ -178,8 +178,7 @@ days of them for BTCUSDT), the House Clerk's 2026 index, real PTR text and
 real XBRL facts. They reproduce the numbers in the example above, except
 steps 1 and 3 to 8: those are from the equities version (`equities-v2`), and
 the scanner, the entry timer, the exit planner, the Time Machine, the budget, the
-risk check and the broker now read Binance. The alerts cannot read the exit
-planner's new file until their own crypto version lands.
+risk check, the broker and the alerts now read Binance.
 
 ## Fine print
 

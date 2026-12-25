@@ -46,7 +46,7 @@ Decided in issue #21. Vocabulary: **Shared Block** and **BlockError** in `GLOSSA
   - `trading_day(ms)`: the Trading Day a moment falls in.
   - `day_span(day)`: `(start_ms, end_ms)` of a Trading Day, half-open (`end_ms` is the next day's 00:00:00 UTC). It also validates a typed day such as `--date`: anything that is not a real `YYYY-MM-DD` date raises `BlockError`. Earlier days are `trading_day(start_ms - 1)`; "the last 60 days" counts back that way.
   - `opening_range(day)`: `(start_ms, end_ms)` of that Trading Day's Opening Range, half-open, 15 minutes from 09:30 New York time; a bar belongs to it when its open time is in the window. Returns `None` when the day is not a New York weekday. 09:30 New York is 13:30 or 14:30 UTC, always on the same date, so the Trading Day's weekday is the New York weekday and the block needs no separate weekday question: "New York weekdays only" (Time Machine past-session check) is `opening_range(day) is not None`. Days before 2007-03-11, when the current US rule began, raise `BlockError` (Binance data starts in 2017).
-  - `minute_of_day(ms)`: UTC minutes since midnight, 0 to 1439, for alert `time` rules, quiet hours and the Time Machine's same-time-of-day draw. The `closed-bars` block uses it for a bar's time-of-day slot (**Closed bars**).
+  - `minute_of_day(ms)`: UTC minutes since midnight, 0 to 1439, for quiet hours and the Time Machine's same-time-of-day draw. The `closed-bars` block uses it for a bar's time-of-day slot (**Closed bars**).
   - `parse_hhmm(text)`: a UTC `HH:MM` from config or a rule, as minutes since midnight; anything else raises `BlockError`.
 - **Hidden**: UTC conversion, the US daylight-saving rule and New York dates. The rule is the existing code's, exact to the hour: daylight time from 2:00 a.m. on the second Sunday in March to 2:00 a.m. on the first Sunday in November, which is what lets `parse_moment` find the missing and doubled ` NY` hours. At 09:30 the date alone decides it. Python's `zoneinfo` is not used: it needs Python 3.9 and, on Windows, the `tzdata` pip package (Repository, item 4). If the US changes its rule, the one rule is edited and the identity test carries it to every copy.
 - **Not in the block**: Max Hold's end is `entry_fill_ms + max_hold_minutes * 60_000`, plain arithmetic. Which bars are closed is the `closed-bars` block's (**Closed bars**). Quiet hours are a comparison the scripts make with `minute_of_day`: an entry is refused when its minute is before `no_entries_before` or at or after `no_entries_after`; either may be null, and a config with both set and `no_entries_before` not earlier than `no_entries_after` is refused (no window wraps midnight). A bar's Trading Day and slot come from its open time (**Closed bars**).
@@ -564,6 +564,17 @@ The position records the `costs` it was entered with, and `walk` and `market_exi
 - Rules: stop, target and Max Hold (from the plan), `above`/`below`, `pct_move`, and `time` (UTC). Removed: `opening_bell`, `before_close`, NYSE logic.
 - `pct_move` measures against the price 24 hours ago (the `ticker/24hr` percent change) and rings at most once per Trading Day.
 - Quotes come from Binance `ticker/price` (Yahoo and Stooq removed).
+
+Settled in issue #13:
+
+- **Max Hold** is counted at every check from each open position's entry fill in `trader/portfolio.json` (`fill.fill_ms` plus its `max_hold_minutes`), not from the plan, which has no fill. One `max_hold` rule covers every open trade in its Pair, and rings once per trade.
+- **Stop and target**: `add --from-plan` writes one of each for the Pair, with the plan's prices and `day` and `"trades": true`. While a trade in the Pair is open, its own stop and take-profit from `trader/portfolio.json` are watched in their place, on any Trading Day, and ring once per trade. So a fill after midnight, a stop that already rang before the entry, or a new plan for the same Pair never leaves an open trade without its alerts.
+- **`time`** rings once for each moment it was set for, on the first check after it, so 23:58 is not lost between two checks. One added after its time that day waits for the next: the rule needs `added_ms`, which `add --at` writes.
+- **State** is saved after the alerts are printed, and merged into the file as it is then, so an alert that was not shown rings again and a `reset` during a check holds.
+- **`pct_move`** has no reference price of its own, and the `clock` command is gone with the NYSE hours.
+- **`trader/alerts.json`** holds prices and percents as Decimal Strings. A rule with a type or a key that is not known is refused, so an equities file is never half read.
+- **One failure never silences the rest**: Max Hold and `time` rules ring when Binance cannot be reached, and one request reads every price, so a mistyped Pair spoils only itself.
+- **`trader/prices.json`** holds the prices of the last `check` or `quote --write`, with one `as_of_ms`. No skill reads it: the risk check reads its own prices.
 
 ## News (`trader-news`)
 

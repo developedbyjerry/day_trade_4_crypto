@@ -103,8 +103,7 @@ A level setup has no Opening Range to lean on, so it needs a stop you name.
    on your own.
 5. Say once that the stop is a plan, not a guarantee.
 6. Hand off to `/trader-timemachine` to replay the plan, then `/trader-budget`
-   to size it. `/trader-alerts` refuses this file until its own crypto version
-   lands: if it does, say so.
+   to size it. `/trader-alerts` turns it into stop, target and Max Hold alerts.
 
 If it prints `can't resolve data-api.binance.vision: your DNS is blocking it,
 see the README (Network)`, tell the user to follow the README's Network

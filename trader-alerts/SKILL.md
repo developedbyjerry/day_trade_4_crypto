@@ -1,152 +1,136 @@
 ---
 name: trader-alerts
 description: >-
-  Price Alerts. Rings when a price, a stop or the opening bell hits. Turns
-  the trade plan into three alerts in one go (the stop, the target and "flat
-  by close" at your flat-by time), plus above / below / stop / target levels,
-  percent moves from the previous close, any time of day, and the NYSE
-  opening bell, each ringing once so you are not spammed. Knows NYSE hours
-  with the 2026 and 2027 holidays and 1:00 p.m. early closes, works out New
-  York time itself, fetches free delayed quotes (Yahoo chart JSON, Stooq
-  CSV) one ticker at a time, and writes trader/prices.json for sizing and the
-  risk check. Use when the user says "alert me when", "tell me if TSLA hits",
-  "watch my stop", "watch my trade", "remind me to close by 3:55", "is the
-  market open", "when does the market open", "get me a price", or right
-  after /trader-exit writes a plan.
-argument-hint: "[ticker] [price]"
+  Price Alerts. Rings when a price, a stop, a target or a Max Hold hits, day
+  or night. Turns the exit plan into three alerts in one go (the stop, the
+  take-profit and Max Hold, counted from the real entry fill even past
+  midnight UTC), plus above / below levels, moves over 24 hours, and any UTC
+  time of day, each ringing once so you are not spammed. Reads Binance's own
+  prices, keyless, and knows no market hours because crypto has none. Use
+  when the user says "alert me when", "tell me if BTC hits", "watch my stop",
+  "watch my trade", "tell me when Max Hold is up", "remind me at 14:25 UTC",
+  "tell me if ETH moves 5%", "get me a price", or right after /trader-exit
+  writes a plan.
+argument-hint: "[pair] [price]"
 ---
 
 # trader-alerts
 
 Price Alerts watches the numbers so the user does not have to stare at a
-chart. An alert is information, never an order: when a stop alert rings,
-nothing is sold by this skill. With a bracket order the stop-loss and the
-take-profit already sit at the broker and do the work; the alerts tell the
-user what happened and when it is time to be flat.
+chart. An alert is information, never an order: when one rings, nothing is
+sold by this skill. The stop and the take-profit of an open trade already
+work at the broker. The alerts say what happened, and when it is time to
+decide.
 
 `${CLAUDE_SKILL_DIR}` below is this skill's folder (where this SKILL.md lives).
 
 ```bash
-python3 "${CLAUDE_SKILL_DIR}/alerts.py" clock                          # NYSE open or closed, next open
-python3 "${CLAUDE_SKILL_DIR}/alerts.py" add --from-plan                # stop, target, flat by close from trader/plan.json
-python3 "${CLAUDE_SKILL_DIR}/alerts.py" add --opening-bell
-python3 "${CLAUDE_SKILL_DIR}/alerts.py" add --symbol TSLA --stop 358.32
-python3 "${CLAUDE_SKILL_DIR}/alerts.py" add --symbol TSLA --target 370.04
-python3 "${CLAUDE_SKILL_DIR}/alerts.py" add --at 15:55 --label "flat by close" --before-close
-python3 "${CLAUDE_SKILL_DIR}/alerts.py" add --symbol KO --pct 3
-python3 "${CLAUDE_SKILL_DIR}/alerts.py" check                          # exit 0 = something rang
-python3 "${CLAUDE_SKILL_DIR}/alerts.py" quote TSLA --write             # -> trader/prices.json
-python3 "${CLAUDE_SKILL_DIR}/alerts.py" quote --holdings --write       # portfolio + plan tickers
+python3 "${CLAUDE_SKILL_DIR}/alerts.py" add --from-plan                 # stop, target, Max Hold from trader/plan.json
+python3 "${CLAUDE_SKILL_DIR}/alerts.py" add --symbol BTCUSDT --above 50000
+python3 "${CLAUDE_SKILL_DIR}/alerts.py" add --symbol BTCUSDT --below 45000 --rearm
+python3 "${CLAUDE_SKILL_DIR}/alerts.py" add --symbol ETHUSDT --pct 5 --direction down
+python3 "${CLAUDE_SKILL_DIR}/alerts.py" add --at 14:25 --label "New York opens in 5 minutes"
+python3 "${CLAUDE_SKILL_DIR}/alerts.py" check                           # exit 0 = something rang
+python3 "${CLAUDE_SKILL_DIR}/alerts.py" quote BTCUSDT ETHUSDT           # last price and 24-hour move
+python3 "${CLAUDE_SKILL_DIR}/alerts.py" quote --holdings --write        # the Pairs you hold and plan -> trader/prices.json
 python3 "${CLAUDE_SKILL_DIR}/alerts.py" list
-python3 "${CLAUDE_SKILL_DIR}/alerts.py" reset tsla-plan-stop
+python3 "${CLAUDE_SKILL_DIR}/alerts.py" reset btcusdt-above-50000
 ```
 
-`--now "2026-10-19 15:55"` pins the clock (New York time); `--offline DIR`
-reads saved quote files instead of the network.
+`--offline DIR --now "2026-12-22 16:15Z"` checks recorded Binance answers at
+that moment.
 
 ## What it reads and writes
 
 | file | what |
 | --- | --- |
-| `trader/plan.json` | the trade from trader-exit, for `add --from-plan` |
+| `trader/plan.json` | the plan from trader-exit, for `add --from-plan` |
+| `trader/portfolio.json` | the open trades: their entry fills, stops, take-profits and Max Hold (trader-broker writes it) |
 | `trader/alerts.json` | the rules (`alerts.example.json` in this folder) |
 | `trader/state/alerts.json` | which rules rang and when, so each rings once |
-| `trader/prices.json` | the latest quotes, merged in, for trader-budget and trader-risk |
-| `trader/portfolio.json` | the tickers held, for `quote --holdings`; run trader-broker's `ticket.py catch-up` first |
+| `trader/prices.json` | the prices the last `check` or `quote --write` read, for you to look at |
 
 ## Rule types
 
 | type | rings when | rings again |
 | --- | --- | --- |
-| `above` / `target` | price at or above `price` | after `reset`, or on its own if `"rearm": true` and the price fell back |
-| `below` / `stop` | price at or below `price` | same |
-| `pct_move` | moved `pct` percent from the previous close (or `ref`), optional `direction` up or down | once per day at most |
-| `time` | the New York clock passed `at` ("15:55") on a trading day | once per trading day |
-| `opening_bell` | the NYSE is open | once per trading day |
+| `above` / `target` | the price is at or above `price` | after `reset`, or by itself with `"rearm": true` once the price went back under |
+| `below` / `stop` | the price is at or below `price` | the same, once it went back over |
+| `max_hold` | a trade in this Pair has been open for its Max Hold | never for the same trade, unless `reset` |
+| `pct_move` | the price moved `pct` percent from 24 hours ago, `direction` up, down or either | once a Trading Day at most |
+| `time` | the UTC clock passed `at` ("14:25") | once for each day's |
 
-A rule with `"date"` is watched on that New York date only; `--from-plan`
-rules carry the plan's date, so yesterday's stop never rings today. A `time`
-rule with `"before_close": true` moves 3 hours earlier on a 1:00 p.m. early
-close, so "flat by close" at 15:55 rings at 12:55 on those days.
+- **Days are UTC.** A rule with `"day"` is watched on that Trading Day only.
+- **The plan's stop and target** are watched on the plan's day. While a trade in
+  that Pair is open (`"trades": true`), its own stop and take-profit are watched
+  instead, past midnight too, and ring once for each trade. So planning the next
+  trade never takes the alerts off one that is still open.
+- **Max Hold** is counted from each trade's entry fill in the portfolio, not
+  from the plan. So it can be set before the entry, it rings on the right UTC
+  day, and it stays quiet for a trade that already closed. One rule covers
+  every open trade in its Pair.
+- **A time** set for just before midnight still rings on the first check after it.
+  Add one with `add --at`, which records when it was set.
+- Prices in `trader/alerts.json` are written in quotes (`"45379.10"`).
 
-## Quotes
+## Prices
 
-- `yahoo` (default): `query2.finance.yahoo.com/v8/finance/chart/<TICKER>`, an
-  unofficial free JSON endpoint, one request per ticker, half a second apart.
-  On a 429 it waits and tries once more; on a 429 or a 5xx after that it
-  tries `query1`. It identifies itself as `day-trader-skill/2.0`.
-- `stooq`: `stooq.com/q/l/?s=tsla.us&f=sd2t2ohlcv&h&e=csv`, Stooq's free CSV.
-  It answered 404 on 2026-10-13; the parser stays for when it is back.
-- Free quotes are unofficial, delayed and can lag. They are fine for alerts
-  and for checking a size, not for timing an order. The broker's price is the
-  one that fills. Each price in `trader/prices.json` keeps its quote time, and
-  trader-risk only uses one under 15 minutes old.
-- If both are down, read the price from the broker connector (Alpaca
-  `get_stock_snapshot`, IBKR `get_price_snapshot`) and write it into
-  `trader/prices.json` as `{"as_of": "...Z", "prices": {"TSLA": 366.48}}`.
+Prices are Binance's last trade (`ticker/price`) and moves are Binance's own
+24-hour change (`ticker/24hr`), from the public, keyless
+`data-api.binance.vision`. A check reads the price at that moment: one that
+passes a level and comes back between two checks is missed. If Binance cannot
+be reached, the check says so in an `error:` line, and Max Hold and time rules
+still ring.
 
-## The NYSE clock
-
-Regular session 9:30 a.m. to 4:00 p.m. New York time, closed on weekends and
-on these holidays, from nyse.com/markets/hours-calendars (read 2026-10-13):
-
-- 2026: Jan 1, Jan 19, Feb 16, Apr 3 (Good Friday), May 25, Jun 19, Jul 3
-  (Independence Day observed), Sep 7, Nov 26, Dec 25. Early close 1:00 p.m. on
-  Nov 27 and Dec 24.
-- 2027: Jan 1, Jan 18, Feb 15, Mar 26 (Good Friday), May 31, Jun 18
-  (Juneteenth observed), Jul 5 (Independence Day observed), Sep 6, Nov 25,
-  Dec 24 (Christmas observed). Early close 1:00 p.m. on Nov 26.
-
-Daylight saving time is worked out in the tool, so it needs no time zone
-files and ignores the computer's own zone. For any other year it says the
-holiday list is unknown.
+If it prints `can't resolve data-api.binance.vision: your DNS is blocking it,
+see the README (Network)`, tell the user to follow the README's Network
+section. Do not work around the block.
 
 ## Steps
 
-1. Right after trader-exit writes the plan, run `add --from-plan`. Confirm
-   the three alerts back to the user: the stop, the target and the flat-by time.
-2. Run `check` while the trade is open: every few minutes from a Claude
-   scheduled task or `/loop`. Each run fetches only the tickers in today's
-   rules and rings each alert once. A check reads the latest delayed quote;
-   it is not a live feed, and a price can pass a level between two checks.
-3. Tell the user what rang in one line each. A stop or target alert means the
-   bracket order has probably filled: check `get_open_position` and record the
-   fill with trader-broker. "Flat by close" means close anything still open:
-   trader-broker `flatten`, then trader-risk, then the user's yes. Never act
-   for them.
+1. Right after trader-exit writes the plan, run `add --from-plan`. Confirm the
+   three alerts back to the user: the stop, the target and Max Hold.
+2. Run `check` while the trade is open: every few minutes, day and night, from
+   a Claude scheduled task or `/loop`.
+3. Tell the user what rang, in one line each, and any `error:` line: a check
+   with an error did not watch everything.
+4. A stop or target rang: the exit has probably filled. Run trader-broker's
+   `ticket.py catch-up` to record it. Run it after the check, not before: once
+   the trade is recorded as closed, its own stop is no longer watched.
+5. Max Hold rang: ask whether to close. Closing is a Flatten: trader-broker's
+   `ticket.py flatten`, then trader-risk, then the user's yes. Never act for
+   them. If the trade has closed already, `flatten` says so.
 
-## Example: the reel
+## Example
 
-TSLA on Monday 2026-10-19: entry 364.18 at 10:15 AM, stop 358.32, target
-370.04, flat by 15:55. `add --from-plan` writes `tsla-plan-stop`,
-`tsla-plan-target` and `tsla-flat-by` for that day. A `check` at 10:53 reads
-the real 10:52 quote, 366.48, between the stop and the target:
-
-```
-NYSE OPEN (2026-10-19 10:53 New York, regular session).
-Nothing hit. 3 rule(s) watched today, TSLA $366.48.
-```
-
-At 3:55 PM:
+BTCUSDT on December 22 2026, at the prices the tests recorded. The plan's stop
+is 45379.10 and its target 46417.81. `add --from-plan` writes
+`btcusdt-plan-stop`, `btcusdt-plan-target` and `btcusdt-plan-max-hold`. At 16:10 and 16:15 UTC:
 
 ```
-ALERT Flat by close: it is 15:55 New York (set for 15:55), the market closes at 16:00. If TSLA is still
-open, close it: trader-broker flatten --symbol TSLA builds the sell ticket, then trader-risk and your yes.
+Nothing rang at 2026-12-22T16:10:00Z. 3 rules watched, BTCUSDT 45427.45.
+ALERT BTCUSDT is at 45258.19, at or below your stop 45379.10.
 ```
 
-It rings once. The next morning the plan's three alerts are no longer
-watched; with `add --opening-bell`, the bell rings at 9:30.
+A trade bought at 20:38 UTC on December 24 with a Max Hold of 480 minutes, on
+the first check after 04:38 the next morning:
+
+```
+ALERT Max Hold ran out for BTCUSDT order list 7: bought 2026-12-24T20:38:10Z, 480 minutes ended
+2026-12-25T04:38:10Z. Nothing was sold: its stop and take-profit keep working. To close it: trader-broker's
+ticket.py flatten --symbol BTCUSDT --order-list 7, then trader-risk and your yes.
+```
 
 ## Rules
 
 - An alert is a fact about a price or the clock. Say it as a fact.
-- Never present a quote as live. Free quotes are delayed and unofficial.
-- Confirm every new rule back to the user: ticker, type, level, day.
+- Say the time a price was read. It is a last trade, not the price an order gets.
+- Confirm every new rule back to the user: Pair, type, level, day.
 
 ## What it never does
 
-It never places, cancels or changes an order, never claims a quote is
-live, and never predicts where a price is going.
+It never places, cancels or changes an order, never closes a trade because
+Max Hold ran out, and never predicts where a price is going.
 
 ## Safety
 

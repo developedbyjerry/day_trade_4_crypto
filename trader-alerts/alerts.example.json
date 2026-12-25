@@ -1,9 +1,11 @@
 {
   "rules": [
-    {"id": "opening-bell", "type": "opening_bell"},
-    {"id": "tsla-plan-stop", "symbol": "TSLA", "type": "stop", "price": 358.32, "note": "plan stop: opening-range midpoint", "date": "2026-10-19"},
-    {"id": "tsla-plan-target", "symbol": "TSLA", "type": "target", "price": 370.04, "note": "plan target: 1R (one times the risk)", "date": "2026-10-19"},
-    {"id": "tsla-flat-by", "symbol": "TSLA", "type": "time", "at": "15:55", "label": "flat by close", "before_close": true, "date": "2026-10-19"},
-    {"id": "tsla-move-3", "symbol": "TSLA", "type": "pct_move", "pct": 3}
+    {"id": "btcusdt-plan-stop", "type": "stop", "symbol": "BTCUSDT", "price": "45379.10", "day": "2026-12-22", "trades": true},
+    {"id": "btcusdt-plan-target", "type": "target", "symbol": "BTCUSDT", "price": "46417.81", "day": "2026-12-22", "trades": true},
+    {"id": "btcusdt-plan-max-hold", "type": "max_hold", "symbol": "BTCUSDT"},
+    {"id": "ethusdt-above-1600", "type": "above", "symbol": "ETHUSDT", "price": "1600", "rearm": true},
+    {"id": "solusdt-below-90", "type": "below", "symbol": "SOLUSDT", "price": "90", "note": "last week's low"},
+    {"id": "btcusdt-pct_move-5-down", "type": "pct_move", "symbol": "BTCUSDT", "pct": "5", "direction": "down"},
+    {"id": "time-1425", "type": "time", "at": "14:25", "added_ms": 1797954060000, "label": "New York opens in 5 minutes"}
   ]
 }
