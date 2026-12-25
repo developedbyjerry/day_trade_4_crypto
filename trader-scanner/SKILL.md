@@ -49,8 +49,11 @@ USDT Pairs by 24-hour volume. A Pair gets on by volume only when it:
 
 - traded at least 50 million USDT in the last 24 hours;
 - is trading now, and allows OPOCO (the order that carries its own stop);
-- is not a stablecoin (USDC, FDUSD, USD1, EURI...) and not a leveraged token
-  (BTCUP, XRPBEAR, SOXLB...).
+- is not a stablecoin (USDC, FDUSD, USD1, EURI...) or a leveraged token (BTCUP,
+  XRPBEAR);
+- is not one of Binance's stock or fund tokens (NVDAB, MSTRB, SOXLB). They are
+  named with a B at the end, so a newly listed Coin that ends in B is left out
+  too, until the script knows it. Use `--pairs` for one.
 
 The core five are always on it, whatever their volume or status that day.
 `/trader-risk` still blocks an order on one that is not trading. Three settings
@@ -60,8 +63,7 @@ core one included. `--pairs` replaces the list and skips these rules,
 but refuses a Pair you blocked.
 
 The volumes are Binance's latest, so with a past `--now` on live data the list
-is today's, not that day's. Binance's tokens of single stocks (NVDAB, TSLAB)
-are not filtered out: say so if one turns up.
+is today's, not that day's.
 
 ## What it writes
 

@@ -108,6 +108,13 @@ class ScanList(Command):
                      "UPUSDT": 89})
         self.assertEqual(self.run_list(self.dir)[0], CORE + ["BNBUSDT", "JUPUSDT", "SYRUPUSDT", "UPUSDT"])
 
+    def test_stock_tokens_but_not_the_coins_that_end_in_b(self):
+        # at 5 million the recording's NVDAB, SOXLB, ANTB, SNDKB, MSTRB, CRCLB and KORUB have the volume
+        self.config(min_24h_volume_usdt=5000000, top_n=60)
+        pairs = self.run_list(LIQUID)[0]
+        self.assertEqual([pair for pair in pairs if pair.endswith("BUSDT")], ["BNBUSDT", "ARBUSDT"])
+        self.assertIn("LINKUSDT", pairs)
+
     def test_stablecoins(self):
         self.market({"USDCUSDT": 999, "FDUSDUSDT": 99, "USD1USDT": 98, "UUSDT": 97, "DAIUSDT": 96, "EURIUSDT": 95, "EURCUSDT": 95,
                      "UNIUSDT": 94})

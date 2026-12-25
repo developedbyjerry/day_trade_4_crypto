@@ -11,8 +11,8 @@ Standard library only.
 
 list      Every run scans the core five Pairs plus the top_n USDT Pairs by 24-hour
           volume (25), rebuilt each time. Those need min_24h_volume_usdt (50
-          million), to be trading, to allow OPOCO, and to be neither a stablecoin
-          nor a leveraged token. Your blocked Pairs are never on it. The settings
+          million), to be trading, to allow OPOCO, and to be no stablecoin,
+          leveraged token or stock token (NVDAB). Your blocked Pairs are never on it. The settings
           are read from trader/config.json. The volumes are always Binance's
           latest, also when --now is in the past.
 
@@ -611,10 +611,10 @@ DEFAULTS = {"top_n": 25, "min_24h_volume_usdt": 50_000_000, "blocked": []}
 INFO_PAGE = 100      # Pairs asked about in one exchangeInfo request
 # pegged to a currency: these, and any name with USD or EUR in it (USDC, FDUSD, USD1, EURI...)
 STABLECOINS = ("DAI", "U")
-# tokens that hold leverage: Binance's own (BTCUP, XRPBEAR), and its tokens of leveraged stock funds (2026-12-25)
-LEVERAGED_ENDINGS = ("UP", "DOWN", "BULL", "BEAR")
-LEVERAGED_FUNDS = ("INTWB", "KORUB", "MUUB", "MVLLB", "NVDLB", "SKDDB", "SKUUB", "SNXXB", "SOXLB", "SOXSB", "SQQQB",
-                   "TMFB", "TQQQB", "UVXYB")
+LEVERAGED_ENDINGS = ("UP", "DOWN", "BULL", "BEAR")  # BTCUP, XRPBEAR
+# Binance's stock and fund tokens are the ticker and a B (NVDAB, SOXLB). These are the Coins that end in B
+# (2026-12-25): a new one stays off the list until it is added here, so a new stock never gets on
+COINS_ENDING_IN_B = ("ARB", "BB", "BNB", "CKB", "DGB", "SHIB", "TRB", "YB")
 DAILY_SPAN = 90      # Trading Days read for the daily setups
 MIN_DAILY_BARS = 30  # whole Trading Days in a row a Pair needs
 NOTE = "A scan is a list of charts that match a rule, not a list of Coins to buy."
@@ -670,8 +670,12 @@ def is_stablecoin(base):
 
 def is_leveraged(base, listed):
     """BTCUP is one because BTC is a listed Coin. JUP is not: there is no J."""
-    return base in LEVERAGED_FUNDS or base in ("BULL", "BEAR") or any(
+    return base in ("BULL", "BEAR") or any(
         base.endswith(end) and base[:-len(end)] + "USDT" in listed for end in LEVERAGED_ENDINGS)
+
+
+def is_stock_token(base):
+    return base.endswith("B") and base not in COINS_ENDING_IN_B
 
 
 def newest_close(tickers):
@@ -686,7 +690,8 @@ def most_traded(source, tickers, config):
               # a delisted Pair keeps its last ticker, and exchangeInfo refuses a request that names it
               and newest - t["close_ms"] < BAR_MS["1d"]
               and pair not in config["blocked"]
-              and not is_stablecoin(pair[:-4]) and not is_leveraged(pair[:-4], tickers)]
+              and not is_stablecoin(pair[:-4]) and not is_stock_token(pair[:-4])
+              and not is_leveraged(pair[:-4], tickers)]
     top = []
     while ranked and len(top) < config["top_n"]:
         page, ranked = ranked[:INFO_PAGE], ranked[INFO_PAGE:]
