@@ -144,8 +144,9 @@ class Repo(unittest.TestCase):
         self.assertEqual(found, sorted(SKILLS))
 
     def test_root_is_an_exact_allowlist(self):
-        # .git* and Claude Code's local .claude folder (worktrees, settings) are not part of the repo
-        root = sorted(d for d in os.listdir(ROOT) if not d.startswith(".git") and d != ".claude")
+        # .git*, Claude Code's local .claude folder (worktrees, settings) and your own trader folder
+        # (ignored by git) are not part of the repo
+        root = sorted(d for d in os.listdir(ROOT) if not d.startswith(".git") and d not in (".claude", "trader"))
         self.assertEqual(root, sorted([".claude-plugin", "AGENTS.md", "GLOSSARY.md", "LICENSE", "README.md",
                                        "docs", "intent", "tests"] + SKILLS))
 
