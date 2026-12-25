@@ -13,7 +13,8 @@
 A price rule rings once, then stays quiet until reset, or until the price crosses back when it has "rearm".
 A 24-hour move rings at most once a Trading Day, and a UTC time once for each day's. Max Hold is counted from each open trade's entry
 fill in trader/portfolio.json, whichever day it ends on, and rings once per trade. So do an open trade's own
-stop and take-profit, through the plan's rules. Nothing here sells anything.
+stop and take-profit, through the plan's rules. An open trade that has no stop at the broker rings on every
+check, with no rule for it, until it is closed. Nothing here sells anything.
 Prices are Binance's ticker/price, moves its ticker/24hr. --offline DIR --now "2026-12-22 16:15Z" replays a
 recording. It writes trader/alerts.json (the rules), trader/state/alerts.json (what rang) and trader/prices.json.
 """
@@ -787,8 +788,38 @@ def max_hold_message(trade, end):
         trade["symbol"], json.dumps(trade["list_id"]), iso(trade["fill_ms"]), trade["minutes"], iso(end))
     said += ("It has NO STOP. " if trade["list_id"] is None else
              "Nothing was sold: its stop and take-profit keep working. ")
-    return said + "To close it: trader-broker's ticket.py flatten --symbol %s --order-list %s, then trader-risk and " \
-                  "your yes." % (trade["symbol"], "none" if trade["list_id"] is None else trade["list_id"])
+    return said + how_to_close(trade)
+
+
+def how_to_close(trade):
+    return "To close it: trader-broker's ticket.py flatten --symbol %s --order-list %s, then trader-risk and " \
+           "your yes." % (trade["symbol"], "none" if trade["list_id"] is None else trade["list_id"])
+
+
+def no_stop_rings(path):
+    """One ring for each open trade whose exits are gone. No rule asks for it and the state never records it, so it
+    rings on every check until the trade is closed. It needs only the Pair and the null order list: the rest of the
+    position may be damaged, and read_trades says so."""
+    try:
+        rows = (read_file(path) or {}).get("positions", [])
+    except AlertError:
+        return []
+    rings = []
+    for row in rows if isinstance(rows, list) else []:
+        try:
+            if row["order_list_id"] is not None:
+                continue
+            pair = read_pair(row["symbol"])
+        except (AlertError, BlockError, KeyError, TypeError):
+            continue
+        try:
+            bought = "bought %s, and " % iso(row["fill"]["fill_ms"])
+        except (BlockError, KeyError, TypeError):
+            bought = ""
+        rings.append({"id": pair.lower() + "-no-stop", "symbol": pair,
+                      "message": "YOUR %s HAS NO STOP: %snothing sells it if the price falls. %s" % (
+                          pair, bought, how_to_close({"symbol": pair, "list_id": None}))})
+    return rings
 
 
 def evaluate(rules, prices, moves, trades, rung, now):
@@ -952,15 +983,23 @@ def cmd_quote(a, source, now):
 
 
 def cmd_check(a, source, now):
-    rules, before = read_rules(a.rules), read_state(a.state)
     trades, errors = read_trades(a.portfolio)
-    if not rules:
-        raise AlertError("no rules in %s: add some with alerts.py add --from-plan" % a.rules)
+    no_stop = no_stop_rings(a.portfolio)
+    try:
+        rules, before = read_rules(a.rules), read_state(a.state)
+        if not rules:
+            raise AlertError("no rules in %s: add some with alerts.py add --from-plan" % a.rules)
+    except AlertError as e:
+        if not no_stop:
+            raise AlertError("; ".join([str(e)] + errors))
+        rules, before = [], None   # a trade with no stop still rings; before None: leave the state file as it is
+        errors.append(str(e))
     watched = [rule for rule in rules if is_watched(rule, trades, now)]
     pairs = sorted({rule["symbol"] for rule in watched if "price" in rule or "pct" in rule})
     prices, moves, problems = read_quotes(source, pairs, sorted({rule["symbol"] for rule in watched if "pct" in rule}))
     errors += problems
-    rings, rung = evaluate(watched, prices, moves, trades, before, now)
+    rings, rung = evaluate(watched, prices, moves, trades, before or {}, now)
+    rings = no_stop + rings
     if a.json:
         print(json.dumps({"now_ms": now, "rings": rings, "errors": errors}, indent=2))
     else:
@@ -973,7 +1012,8 @@ def cmd_check(a, source, now):
         for error in errors:
             say("error: " + error)
     if not a.no_write:   # only now: an alert that was not shown must ring again
-        save_rung(a.state, before, rung)
+        if before is not None:
+            save_rung(a.state, before, rung)
         if prices:
             try:
                 write_prices(a.prices, prices, now)

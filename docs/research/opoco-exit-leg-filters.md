@@ -215,7 +215,8 @@ require open algo orders + 1 <= MAX_NUM_ALGO_ORDERS, open orders + 3 <= MAX_NUM_
 ```
 
 Plus a runtime guard: after the BUY fills, confirm both pending legs reached `NEW`; if either ends
-with `eR=REJECTED`, place a replacement exit immediately.
+with `eR=REJECTED`, the Coin has no stop. The pack answers with a Flatten, not a replacement exit
+([ADR 0012](../adr/0012-refused-exits-are-answered-with-a-flatten.md)).
 
 ## Open items to verify on testnet
 

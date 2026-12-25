@@ -141,6 +141,22 @@ and only once its tool list is confirmed to take this Order List with its stop
 attached. Then: a dedicated Agentic sub-account holding only the USDT meant for
 trading, its own "require approval on orders" turned on if offered, and the
 authorization revoked when not in use.
+
+It also stays off until this step can check the exits after every live fill:
+
+1. Straight after the fill, read both exit legs, not the list's status: it says
+   `ALL_DONE` even when Binance refused them. Only two confirmed `NEW` legs count
+   as protected.
+2. If a leg's status cannot be read, read it again before proposing any sale: the
+   exits may be live. If it still cannot be read, or only one leg is live, tell the
+   user at once that the trade may have no stop, and propose no sale. How to close
+   it then is settled with the tool list.
+3. Both legs refused: the Coin has no stop. Record that (`ticket.py` has no command
+   for it yet: it is built with this check), tell the user plainly, and offer a
+   Flatten at once: its own risk check, yes and prompt. The entry's yes does not
+   cover it. Never send replacement exits. `/trader-alerts` rings on every check
+   until the trade is closed.
+
 Never use another Binance server, a command line or a script to get around that.
 
 ## Example

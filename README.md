@@ -94,7 +94,7 @@ Whether getting around a provider's block is allowed where you live is your call
 | `/trader-risk` | Risk Manager | Checks every trade against your limits and stops anything over them. |
 | `/trader-budget` | Budget Manager | Sizes each trade to your budget and your max loss, net of fees and slippage, and writes it as one Order List. |
 | `/trader-broker` | Order Executor | Takes one approved order through three Locks and fills it on paper, never without your yes. Live trading is off for now. |
-| `/trader-alerts` | Price Alerts | Rings when a price, a stop, a target or a Max Hold hits, or at a UTC time you set, on Binance prices. |
+| `/trader-alerts` | Price Alerts | Rings when a price, a stop, a target or a Max Hold hits, or at a UTC time you set, on Binance prices. Rings on every check while a trade has no stop. |
 | `/trader-analyst` | Earnings Analyst | Reads earnings reports and sums up what changed. |
 | `/trader-pelosi` | Pelosi Tracker | Reads Congress's stock-trade disclosures the minute they are filed. |
 
@@ -163,7 +163,7 @@ python3 trader-risk/check.py                                           # PASS / 
 python3 trader-broker/ticket.py show                                   # the tickets, READY or not
 python3 trader-broker/ticket.py catch-up                               # paper stops and take-profits that filled since
 python3 trader-alerts/alerts.py add --from-plan                        # stop, target, Max Hold
-python3 trader-alerts/alerts.py check                                  # rings what hit, once
+python3 trader-alerts/alerts.py check                                  # rings what hit, once; a trade with no stop, every time
 python3 trader-analyst/facts.py TSLA                                   # quarters, growth, EPS
 python3 trader-pelosi/ptr.py index --member pelosi                     # her PTRs this year
 ```

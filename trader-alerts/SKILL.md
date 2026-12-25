@@ -5,7 +5,8 @@ description: >-
   or night. Turns the exit plan into three alerts in one go (the stop, the
   take-profit and Max Hold, counted from the real entry fill even past
   midnight UTC), plus above / below levels, moves over 24 hours, and any UTC
-  time of day, each ringing once so you are not spammed. Reads Binance's own
+  time of day, each ringing once so you are not spammed. Only a trade with no
+  stop rings on every check, until it is closed. Reads Binance's own
   prices, keyless, and knows no market hours because crypto has none. Use
   when the user says "alert me when", "tell me if BTC hits", "watch my stop",
   "watch my trade", "tell me when Max Hold is up", "remind me at 14:25 UTC",
@@ -69,6 +70,9 @@ that moment.
   from the plan. So it can be set before the entry, it rings on the right UTC
   day, and it stays quiet for a trade that already closed. One rule covers
   every open trade in its Pair.
+- **A trade with no stop** needs no rule. When the portfolio says an open trade's
+  exits are gone (`"order_list_id": null`), every `check` rings until the trade is
+  closed, even with no rules or a rules file that cannot be read.
 - **A time** set for just before midnight still rings on the first check after it.
   Add one with `add --at`, which records when it was set.
 - Prices in `trader/alerts.json` are written in quotes (`"45379.10"`).
@@ -100,6 +104,9 @@ section. Do not work around the block.
 5. Max Hold rang: ask whether to close. Closing is a Flatten: trader-broker's
    `ticket.py flatten`, then trader-risk, then the user's yes. Never act for
    them. If the trade has closed already, `flatten` says so.
+6. `HAS NO STOP` rang: tell the user first, before anything else. Nothing at the
+   broker sells the Coin if the price falls. Offer the same Flatten at once, and
+   keep the checks running: it rings on every one until the trade is closed.
 
 ## Example
 

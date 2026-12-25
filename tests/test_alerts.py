@@ -177,6 +177,55 @@ class FromThePlan(Command):
         self.assertIn("the stop 45379.10 of order list 1", self.rings("2026-12-22 16:15Z")["btcusdt-plan-stop"])
 
 
+class NoStop(Command):
+    """An open trade whose exits are gone: order_list_id is null in the portfolio (#31)."""
+    def test_a_trade_with_no_stop_rings_on_every_check_until_it_is_closed(self):
+        self.add("--symbol", "BTCUSDT", "--above", "90000")
+        self.hold((None, "2026-12-22 15:42Z", 480))
+        for now in ("2026-12-22 16:10Z", "2026-12-22 16:15Z", "2026-12-22 16:20Z"):
+            rang = self.rings(now)
+            self.assertEqual(list(rang), ["btcusdt-no-stop"])
+            self.assertIn("BTCUSDT HAS NO STOP: bought 2026-12-22T15:42:00Z", rang["btcusdt-no-stop"])
+            self.assertIn("flatten --symbol BTCUSDT --order-list none", rang["btcusdt-no-stop"])
+        self.hold((1, "2026-12-22 15:42Z", 480))
+        self.assertEqual(self.rings("2026-12-22 16:20Z"), {})
+        self.hold()
+        self.assertEqual(self.rings("2026-12-22 16:20Z"), {})
+
+    def test_it_rings_with_no_rules_and_when_rules_or_state_cannot_be_read(self):
+        self.hold((None, "2026-12-22 15:42Z", 480))
+        for path, bad in ((None, None), ("trader/alerts.json", {"rules": 3}), ("trader/state/alerts.json", {"rung": 3})):
+            if path:
+                os.makedirs(os.path.dirname(path), exist_ok=True)
+                self.write(path, bad)
+            code, out, err = self.check("2026-12-22 16:15Z")
+            self.assertEqual((code, err, out.count("HAS NO STOP")), (0, "", 1))
+            self.assertEqual(out.count("error: "), 1)
+            if path:
+                self.assertIn(path, out)
+                self.assertEqual(self.read(path), bad)                             # left for the user to mend
+                os.remove(path)
+
+    def test_a_damaged_position_with_no_stop_still_rings(self):
+        for rules in (False, True):
+            if rules:
+                self.add("--symbol", "BTCUSDT", "--above", "90000")
+            for row in ({"symbol": "BTCUSDT", "order_list_id": None},
+                        {"symbol": "BTCUSDT", "order_list_id": None, "fill": {"fill_ms": 10 ** 30}},
+                        {"symbol": "BTCUSDT", "order_list_id": None, "fill": 3}):
+                self.write("trader/portfolio.json", {"positions": [row]})
+                code, out, err = self.check("2026-12-22 16:15Z")
+                self.assertEqual((code, err, out.count("YOUR BTCUSDT HAS NO STOP")), (0, "", 1))
+                self.assertIn("error: a position in trader/portfolio.json", out)
+
+    def test_a_portfolio_that_cannot_be_read_is_said_even_with_no_rules(self):
+        self.write("trader/portfolio.json", {"positions": 3})
+        code, _, err = self.check("2026-12-22 16:15Z")
+        self.assertEqual((code, err.count("\n")), (1, 1))
+        self.assertIn("no rules in trader/alerts.json", err)
+        self.assertIn("positions is not a list", err)
+
+
 class PriceRules(Command):
     def test_above_and_below_ring_once_until_reset(self):
         self.add("--symbol", "btcusdt", "--below", "45300", "--note", "range low")
