@@ -247,7 +247,7 @@ TAGS = [
     ("upgrade", r"(?i:\b(?:hard|soft) ?fork|\bmainnet\b|\bnetwork upgrade|\bquantum upgrade)"),
     ("supply", r"(?i:\btoken unlock|\bunlocks?\b|\btoken burn|\bhalving\b|\bairdrop)"),
     ("deal", r"(?i:\bacqui(?:re|res|red|sition)\b|\bmerger\b|\bbuyout\b|\btakeover\b)"),
-    ("people", r"\bC[EF]O\b|(?i:\bresign|\bsteps down\b|\bappoint)"),
+    ("people", r"\bC[EF]O\b|(?i:\bresign|\bsteps down\b|\bappoint|\bofficer change\b)"),
     ("analyst", r"(?i:\bprice (?:target|prediction)|\bupgrade[sd]? to\b|\bdowngrade)"),
     ("earnings", r"(?i:\bearnings\b|\bquarterly results\b)"),
     ("macro", r"\b(?:Fed|FOMC|CPI|PCE)\b|(?i:\binflation\b|\bjobs report\b|\bpayrolls\b|\btariffs?\b"

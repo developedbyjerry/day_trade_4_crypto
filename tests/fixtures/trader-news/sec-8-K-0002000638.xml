@@ -1,0 +1,157 @@
+<?xml version="1.0" encoding="ISO-8859-1" ?>
+  <feed xmlns="http://www.w3.org/2005/Atom">
+    <author>
+      <email>webmaster@sec.gov</email>
+      <name>Webmaster</name>
+    </author>
+    <company-info>
+      <addresses>
+        <address type="mailing">
+          <city>SAN FRANCISCO</city>
+          <state>CA</state>
+          <street1>C/O ISHARES DELAWARE TRUST SPONSOR, LLC</street1>
+          <street2>400 HOWARD STREET</street2>
+          <zip>94105</zip>
+        </address>
+        <address type="business">
+          <city>SAN FRANCISCO</city>
+          <phone>415-670-6416</phone>
+          <state>CA</state>
+          <street1>C/O ISHARES DELAWARE TRUST SPONSOR, LLC</street1>
+          <street2>400 HOWARD STREET</street2>
+          <zip>94105</zip>
+        </address>
+      </addresses>
+      <assigned-sic>6221</assigned-sic>
+      <assigned-sic-desc>COMMODITY CONTRACTS BROKERS &amp;amp; DEALERS</assigned-sic-desc>
+      <assigned-sic-href>https://www.sec.gov/cgi-bin/browse-edgar?action=getcompany&amp;SIC=6221&amp;owner=include&amp;count=10</assigned-sic-href>
+      <cik>0002000638</cik>
+      <cik-href>https://www.sec.gov/cgi-bin/browse-edgar?action=getcompany&amp;CIK=0002000638&amp;owner=include&amp;count=10</cik-href>
+      <conformed-name>iShares Ethereum Trust ETF</conformed-name>
+      <fiscal-year-end>1231</fiscal-year-end>
+      <formerly-names count="1">
+        <names>
+          <date>2024-05-29</date>
+          <name>iShares Ethereum Trust</name>
+        </names>
+      </formerly-names>
+      <state-location>CA</state-location>
+      <state-location-href>https://www.sec.gov/cgi-bin/browse-edgar?action=getcompany&amp;State=CA&amp;owner=include&amp;count=10</state-location-href>
+      <state-of-incorporation>DE</state-of-incorporation>
+    </company-info>
+    <entry>
+      <category label="form type" scheme="https://www.sec.gov/" term="8-K" />
+      <content type="text/xml">
+        <accession-number>0001437749-26-036911</accession-number>
+        <act>34</act>
+        <file-number>001-42166</file-number>
+        <file-number-href>https://www.sec.gov/cgi-bin/browse-edgar?action=getcompany&amp;filenum=001-42166&amp;owner=include&amp;count=10</file-number-href>
+        <filing-date>2026-11-13</filing-date>
+        <filing-href>https://www.sec.gov/Archives/edgar/data/2000638/000143774926036911/0001437749-26-036911-index.htm</filing-href>
+        <filing-type>8-K</filing-type>
+        <film-number>261553421</film-number>
+        <form-name>Current report</form-name>
+        <items-desc>item 5.02</items-desc>
+        <size>165 KB</size>
+        <xbrl_href>https://www.sec.gov/cgi-bin/viewer?action=view&amp;amp;cik=2000638&amp;amp;accession_number=0001437749-26-036911&amp;amp;xbrl_type=v</xbrl_href>
+      </content>
+      <id>urn:tag:sec.gov,2008:accession-number=0001437749-26-036911</id>
+      <link href="https://www.sec.gov/Archives/edgar/data/2000638/000143774926036911/0001437749-26-036911-index.htm" rel="alternate" type="text/html" />
+      <summary type="html">&amp;lt;b&amp;gt;Filed:&amp;lt;/b&amp;gt; 2026-11-13 &amp;lt;b&amp;gt;AccNo:&amp;lt;/b&amp;gt; 0001437749-26-036911  &amp;lt;b&amp;gt;Size:&amp;lt;/b&amp;gt; 165 KB&amp;lt;br&amp;gt;Item 5.02: Departure of Directors or Certain Officers; Election of Directors; Appointment of Certain Officers: Compensatory Arrangements of Certain Officers</summary>
+      <title>8-K  - Current report</title>
+      <updated>2026-11-13T16:39:19-05:00</updated>
+    </entry>
+    <entry>
+      <category label="form type" scheme="https://www.sec.gov/" term="8-K" />
+      <content type="text/xml">
+        <accession-number>0001437749-26-025654</accession-number>
+        <act>34</act>
+        <file-number>001-42166</file-number>
+        <file-number-href>https://www.sec.gov/cgi-bin/browse-edgar?action=getcompany&amp;filenum=001-42166&amp;owner=include&amp;count=10</file-number-href>
+        <filing-date>2026-08-04</filing-date>
+        <filing-href>https://www.sec.gov/Archives/edgar/data/2000638/000143774926025654/0001437749-26-025654-index.htm</filing-href>
+        <filing-type>8-K</filing-type>
+        <film-number>261238667</film-number>
+        <form-name>Current report</form-name>
+        <items-desc>items 8.01 and 9.01</items-desc>
+        <size>166 KB</size>
+        <xbrl_href>https://www.sec.gov/cgi-bin/viewer?action=view&amp;amp;cik=2000638&amp;amp;accession_number=0001437749-26-025654&amp;amp;xbrl_type=v</xbrl_href>
+      </content>
+      <id>urn:tag:sec.gov,2008:accession-number=0001437749-26-025654</id>
+      <link href="https://www.sec.gov/Archives/edgar/data/2000638/000143774926025654/0001437749-26-025654-index.htm" rel="alternate" type="text/html" />
+      <summary type="html">&amp;lt;b&amp;gt;Filed:&amp;lt;/b&amp;gt; 2026-08-04 &amp;lt;b&amp;gt;AccNo:&amp;lt;/b&amp;gt; 0001437749-26-025654  &amp;lt;b&amp;gt;Size:&amp;lt;/b&amp;gt; 166 KB&amp;lt;br&amp;gt;Item 8.01: Other Events&amp;lt;br&amp;gt;Item 9.01: Financial Statements and Exhibits</summary>
+      <title>8-K  - Current report</title>
+      <updated>2026-08-04T16:09:08-04:00</updated>
+    </entry>
+    <entry>
+      <category label="form type" scheme="https://www.sec.gov/" term="8-K" />
+      <content type="text/xml">
+        <accession-number>0001437749-26-010477</accession-number>
+        <act>34</act>
+        <file-number>001-42166</file-number>
+        <file-number-href>https://www.sec.gov/cgi-bin/browse-edgar?action=getcompany&amp;filenum=001-42166&amp;owner=include&amp;count=10</file-number-href>
+        <filing-date>2026-03-31</filing-date>
+        <filing-href>https://www.sec.gov/Archives/edgar/data/2000638/000143774926010477/0001437749-26-010477-index.htm</filing-href>
+        <filing-type>8-K</filing-type>
+        <film-number>26816585</film-number>
+        <form-name>Current report</form-name>
+        <items-desc>item 5.02</items-desc>
+        <size>169 KB</size>
+        <xbrl_href>https://www.sec.gov/cgi-bin/viewer?action=view&amp;amp;cik=2000638&amp;amp;accession_number=0001437749-26-010477&amp;amp;xbrl_type=v</xbrl_href>
+      </content>
+      <id>urn:tag:sec.gov,2008:accession-number=0001437749-26-010477</id>
+      <link href="https://www.sec.gov/Archives/edgar/data/2000638/000143774926010477/0001437749-26-010477-index.htm" rel="alternate" type="text/html" />
+      <summary type="html">&amp;lt;b&amp;gt;Filed:&amp;lt;/b&amp;gt; 2026-03-31 &amp;lt;b&amp;gt;AccNo:&amp;lt;/b&amp;gt; 0001437749-26-010477  &amp;lt;b&amp;gt;Size:&amp;lt;/b&amp;gt; 169 KB&amp;lt;br&amp;gt;Item 5.02: Departure of Directors or Certain Officers; Election of Directors; Appointment of Certain Officers: Compensatory Arrangements of Certain Officers</summary>
+      <title>8-K  - Current report</title>
+      <updated>2026-03-30T21:49:11-04:00</updated>
+    </entry>
+    <entry>
+      <category label="form type" scheme="https://www.sec.gov/" term="8-K" />
+      <content type="text/xml">
+        <accession-number>0001437749-25-011312</accession-number>
+        <act>34</act>
+        <file-number>001-42166</file-number>
+        <file-number-href>https://www.sec.gov/cgi-bin/browse-edgar?action=getcompany&amp;filenum=001-42166&amp;owner=include&amp;count=10</file-number-href>
+        <filing-date>2025-04-08</filing-date>
+        <filing-href>https://www.sec.gov/Archives/edgar/data/2000638/000143774925011312/0001437749-25-011312-index.htm</filing-href>
+        <filing-type>8-K</filing-type>
+        <film-number>25820399</film-number>
+        <form-name>Current report</form-name>
+        <items-desc>items 1.01 and 9.01</items-desc>
+        <size>634 KB</size>
+        <xbrl_href>https://www.sec.gov/cgi-bin/viewer?action=view&amp;amp;cik=2000638&amp;amp;accession_number=0001437749-25-011312&amp;amp;xbrl_type=v</xbrl_href>
+      </content>
+      <id>urn:tag:sec.gov,2008:accession-number=0001437749-25-011312</id>
+      <link href="https://www.sec.gov/Archives/edgar/data/2000638/000143774925011312/0001437749-25-011312-index.htm" rel="alternate" type="text/html" />
+      <summary type="html">&amp;lt;b&amp;gt;Filed:&amp;lt;/b&amp;gt; 2025-04-08 &amp;lt;b&amp;gt;AccNo:&amp;lt;/b&amp;gt; 0001437749-25-011312  &amp;lt;b&amp;gt;Size:&amp;lt;/b&amp;gt; 634 KB&amp;lt;br&amp;gt;Item 1.01: Entry into a Material Definitive Agreement&amp;lt;br&amp;gt;Item 9.01: Financial Statements and Exhibits</summary>
+      <title>8-K  - Current report</title>
+      <updated>2025-04-08T08:48:58-04:00</updated>
+    </entry>
+    <entry>
+      <category label="form type" scheme="https://www.sec.gov/" term="8-K" />
+      <content type="text/xml">
+        <accession-number>0001437749-24-029620</accession-number>
+        <act>34</act>
+        <file-number>001-42166</file-number>
+        <file-number-href>https://www.sec.gov/cgi-bin/browse-edgar?action=getcompany&amp;filenum=001-42166&amp;owner=include&amp;count=10</file-number-href>
+        <filing-date>2024-09-19</filing-date>
+        <filing-href>https://www.sec.gov/Archives/edgar/data/2000638/000143774924029620/0001437749-24-029620-index.htm</filing-href>
+        <filing-type>8-K</filing-type>
+        <film-number>241311266</film-number>
+        <form-name>Current report</form-name>
+        <items-desc>items 1.01 and 9.01</items-desc>
+        <size>203 KB</size>
+        <xbrl_href>https://www.sec.gov/cgi-bin/viewer?action=view&amp;amp;cik=2000638&amp;amp;accession_number=0001437749-24-029620&amp;amp;xbrl_type=v</xbrl_href>
+      </content>
+      <id>urn:tag:sec.gov,2008:accession-number=0001437749-24-029620</id>
+      <link href="https://www.sec.gov/Archives/edgar/data/2000638/000143774924029620/0001437749-24-029620-index.htm" rel="alternate" type="text/html" />
+      <summary type="html">&amp;lt;b&amp;gt;Filed:&amp;lt;/b&amp;gt; 2024-09-19 &amp;lt;b&amp;gt;AccNo:&amp;lt;/b&amp;gt; 0001437749-24-029620  &amp;lt;b&amp;gt;Size:&amp;lt;/b&amp;gt; 203 KB&amp;lt;br&amp;gt;Item 1.01: Entry into a Material Definitive Agreement&amp;lt;br&amp;gt;Item 9.01: Financial Statements and Exhibits</summary>
+      <title>8-K  - Current report</title>
+      <updated>2024-09-19T17:26:18-04:00</updated>
+    </entry>
+    <id>https://www.sec.gov/cgi-bin/browse-edgar?action=getcompany&amp;CIK=0002000638</id>
+    <link href="https://www.sec.gov/cgi-bin/browse-edgar?action=getcompany&amp;CIK=0002000638&amp;type=8-K&amp;owner=include&amp;start=0&amp;count=10" rel="alternate" type="text/html" />
+    <link href="https://www.sec.gov/cgi-bin/browse-edgar?action=getcompany&amp;CIK=0002000638&amp;type=8-K&amp;owner=include&amp;start=0&amp;count=10&amp;output=atom" rel="self" type="application/atom+xml" />
+    <title>iShares Ethereum Trust ETF (0002000638)</title>
+    <updated>2026-12-25T02:19:40-05:00</updated>
+</feed>

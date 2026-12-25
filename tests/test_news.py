@@ -196,7 +196,7 @@ class Repeats(Sandbox):
 
     def test_two_filings_with_the_same_words_on_one_day_both_show(self):
         folder = self.feeds(decrypt=[])
-        shutil.copy(os.path.join(FIX, "trader-analyst", "company_tickers.json"), folder)
+        shutil.copy(os.path.join(DIR, "company_tickers.json"), folder)
         entry = ("<entry><filing-type>8-K</filing-type><items-desc>items 8.01</items-desc><accession-number>%s"
                  "</accession-number><link href='https://www.sec.gov/%s'/><updated>2026-12-24T0%s:00:00-05:00"
                  "</updated></entry>")
@@ -206,33 +206,30 @@ class Repeats(Sandbox):
 
 
 class Filings(Sandbox):
-    """Apple's real 8-K feed (recorded 2026-10) stands in for Coinbase's: the same EDGAR format."""
-    NOW = "2026-07-31 00:00Z"
-
-    def setUp(self):
-        super().setUp()
-        self.feeds = self.path("feeds")
-        os.makedirs(self.feeds)
-        shutil.copy(os.path.join(FIX, "trader-analyst", "company_tickers.json"), self.feeds)   # COIN and IBIT
-        shutil.copy(os.path.join(DIR, "sec-8-K-0000320193.xml"), os.path.join(self.feeds, "sec-8-K-0001679788.xml"))
-        shutil.copy(os.path.join(DIR, "decrypt.xml"), self.feeds)
+    """The eight Proxy Equities' 8-K feeds from SEC EDGAR, recorded 2026-12-25."""
 
     def test_a_filing_is_shown_in_utc_as_context_for_the_coins(self):
-        code, out, err = self.run_news("--pairs", "ETHUSDT", now=self.NOW, offline=self.feeds)
+        code, out, err = self.run_news("--pairs", "ETHUSDT", "SOLUSDT")
         self.assertEqual((code, err), (0, ""))
         lines = out.splitlines()
-        # EDGAR says 16:30:28-04:00
-        self.assertRegex(lines[0], r"^! 2026-07-30T20:30:28Z  COIN +SEC EDGAR +Apple Inc\. filed Form 8-K: earnings results")
-        self.assertRegex(lines[1], r"context for ETH  tags: earnings  https://www\.sec\.gov/")
+        at = next(i for i, line in enumerate(lines) if "SEC EDGAR" in line)
+        # EDGAR says 2026-12-23T16:05:58-05:00, items 5.02 and 9.01
+        self.assertEqual(lines[at], "! 2026-12-23T21:05:58Z  HOOD     SEC EDGAR      Robinhood Markets, Inc. filed "
+                                    "Form 8-K: director or officer change")
+        self.assertRegex(lines[at + 1], r"^      context for ETH, SOL  tags: people  https://www\.sec\.gov/")
+
+    def test_an_earnings_filing_is_tagged_and_marked_important(self):
+        riot = [i for i in self.items("--pairs", "BTCUSDT", "--hours", "24", now="2026-11-04 13:00Z")
+                if i.get("proxy") == "RIOT"]
+        self.assertEqual([(i["items"], i["important"], i["tags"], i["touches"]) for i in riot],
+                         [(["1.02", "2.02", "9.01"], True, ["earnings"], ["BTC"])])
 
     def test_only_the_proxy_equities_that_follow_a_watched_coin_are_read(self):
-        def asked(pair):
-            _, out, _ = self.run_news("--pairs", pair, "--all", now=self.NOW, offline=self.feeds)
-            return {t for t in news.PROXY_EQUITIES if "SEC EDGAR: %s is not in" % t in out
-                    or "SEC EDGAR, %s 8-K" % t in out or "Z  %s " % t in out}
-        self.assertEqual(asked("BTCUSDT"), {"COIN", "HOOD", "MSTR", "MARA", "RIOT", "IBIT", "FBTC"})
-        self.assertEqual(asked("ETHUSDT"), {"COIN", "HOOD", "ETHA"})
-        self.assertEqual(asked("SOLUSDT"), {"COIN", "HOOD"})
+        def read(pair):
+            return {i["proxy"] for i in self.items("--pairs", pair, "--all", "--hours", "8760") if "proxy" in i}
+        self.assertEqual(read("BTCUSDT"), {"COIN", "HOOD", "MSTR", "MARA", "RIOT", "IBIT", "FBTC"})
+        self.assertEqual(read("ETHUSDT"), {"COIN", "HOOD", "ETHA"})
+        self.assertEqual(read("SOLUSDT"), {"COIN", "HOOD"})
 
     def test_without_a_name_for_sec_filings_are_skipped_with_a_note(self):
         self.write("config.json", {"sec_user_agent": "Your Name you@example.com"})

@@ -1,0 +1,89 @@
+<?xml version="1.0" encoding="ISO-8859-1" ?>
+  <feed xmlns="http://www.w3.org/2005/Atom">
+    <author>
+      <email>webmaster@sec.gov</email>
+      <name>Webmaster</name>
+    </author>
+    <company-info>
+      <addresses>
+        <address type="mailing">
+          <city>BOSTON</city>
+          <state>MA</state>
+          <street1>245 SUMMER STREET</street1>
+          <zip>02210</zip>
+        </address>
+        <address type="business">
+          <city>BOSTON</city>
+          <phone>(617)-392-2211</phone>
+          <state>MA</state>
+          <street1>245 SUMMER STREET</street1>
+          <zip>02210</zip>
+        </address>
+      </addresses>
+      <assigned-sic>6221</assigned-sic>
+      <assigned-sic-desc>COMMODITY CONTRACTS BROKERS &amp;amp; DEALERS</assigned-sic-desc>
+      <assigned-sic-href>https://www.sec.gov/cgi-bin/browse-edgar?action=getcompany&amp;SIC=6221&amp;owner=include&amp;count=10</assigned-sic-href>
+      <cik>0001852317</cik>
+      <cik-href>https://www.sec.gov/cgi-bin/browse-edgar?action=getcompany&amp;CIK=0001852317&amp;owner=include&amp;count=10</cik-href>
+      <conformed-name>Fidelity Wise Origin Bitcoin Fund</conformed-name>
+      <fiscal-year-end>1231</fiscal-year-end>
+      <formerly-names count="1">
+        <names>
+          <date>2023-10-17</date>
+          <name>Wise Origin Bitcoin Trust</name>
+        </names>
+      </formerly-names>
+      <state-location>MA</state-location>
+      <state-location-href>https://www.sec.gov/cgi-bin/browse-edgar?action=getcompany&amp;State=MA&amp;owner=include&amp;count=10</state-location-href>
+      <state-of-incorporation>DE</state-of-incorporation>
+    </company-info>
+    <entry>
+      <category label="form type" scheme="https://www.sec.gov/" term="8-K" />
+      <content type="text/xml">
+        <accession-number>0001193125-26-039518</accession-number>
+        <act>34</act>
+        <file-number>001-41904</file-number>
+        <file-number-href>https://www.sec.gov/cgi-bin/browse-edgar?action=getcompany&amp;filenum=001-41904&amp;owner=include&amp;count=10</file-number-href>
+        <filing-date>2026-02-05</filing-date>
+        <filing-href>https://www.sec.gov/Archives/edgar/data/1852317/000119312526039518/0001193125-26-039518-index.htm</filing-href>
+        <filing-type>8-K</filing-type>
+        <film-number>26603594</film-number>
+        <form-name>Current report</form-name>
+        <items-desc>items 1.01, 5.02 and 9.01</items-desc>
+        <size>485 KB</size>
+        <xbrl_href>https://www.sec.gov/cgi-bin/viewer?action=view&amp;amp;cik=1852317&amp;amp;accession_number=0001193125-26-039518&amp;amp;xbrl_type=f</xbrl_href>
+      </content>
+      <id>urn:tag:sec.gov,2008:accession-number=0001193125-26-039518</id>
+      <link href="https://www.sec.gov/Archives/edgar/data/1852317/000119312526039518/0001193125-26-039518-index.htm" rel="alternate" type="text/html" />
+      <summary type="html">&amp;lt;b&amp;gt;Filed:&amp;lt;/b&amp;gt; 2026-02-05 &amp;lt;b&amp;gt;AccNo:&amp;lt;/b&amp;gt; 0001193125-26-039518  &amp;lt;b&amp;gt;Size:&amp;lt;/b&amp;gt; 485 KB&amp;lt;br&amp;gt;Item 1.01: Entry into a Material Definitive Agreement&amp;lt;br&amp;gt;Item 5.02: Departure of Directors or Certain Officers; Election of Directors; Appointment of Certain Officers: Compensatory Arrangements of Certain Officers&amp;lt;br&amp;gt;Item 9.01: Financial Statements and Exhibits</summary>
+      <title>8-K  - Current report</title>
+      <updated>2026-02-05T16:38:31-05:00</updated>
+    </entry>
+    <entry>
+      <category label="form type" scheme="https://www.sec.gov/" term="8-K" />
+      <content type="text/xml">
+        <accession-number>0000950170-25-097862</accession-number>
+        <act>34</act>
+        <file-number>001-41904</file-number>
+        <file-number-href>https://www.sec.gov/cgi-bin/browse-edgar?action=getcompany&amp;filenum=001-41904&amp;owner=include&amp;count=10</file-number-href>
+        <filing-date>2025-07-23</filing-date>
+        <filing-href>https://www.sec.gov/Archives/edgar/data/1852317/000095017025097862/0000950170-25-097862-index.htm</filing-href>
+        <filing-type>8-K</filing-type>
+        <film-number>251142940</film-number>
+        <form-name>Current report</form-name>
+        <items-desc>items 5.03 and 9.01</items-desc>
+        <size>753 KB</size>
+        <xbrl_href>https://www.sec.gov/cgi-bin/viewer?action=view&amp;amp;cik=1852317&amp;amp;accession_number=0000950170-25-097862&amp;amp;xbrl_type=v</xbrl_href>
+      </content>
+      <id>urn:tag:sec.gov,2008:accession-number=0000950170-25-097862</id>
+      <link href="https://www.sec.gov/Archives/edgar/data/1852317/000095017025097862/0000950170-25-097862-index.htm" rel="alternate" type="text/html" />
+      <summary type="html">&amp;lt;b&amp;gt;Filed:&amp;lt;/b&amp;gt; 2025-07-23 &amp;lt;b&amp;gt;AccNo:&amp;lt;/b&amp;gt; 0000950170-25-097862  &amp;lt;b&amp;gt;Size:&amp;lt;/b&amp;gt; 753 KB&amp;lt;br&amp;gt;Item 5.03: Amendments to Articles of Incorporation or Bylaws; Change in Fiscal Year&amp;lt;br&amp;gt;Item 9.01: Financial Statements and Exhibits</summary>
+      <title>8-K  - Current report</title>
+      <updated>2025-07-23T15:24:58-04:00</updated>
+    </entry>
+    <id>https://www.sec.gov/cgi-bin/browse-edgar?action=getcompany&amp;CIK=0001852317</id>
+    <link href="https://www.sec.gov/cgi-bin/browse-edgar?action=getcompany&amp;CIK=0001852317&amp;type=8-K&amp;owner=include&amp;start=0&amp;count=10" rel="alternate" type="text/html" />
+    <link href="https://www.sec.gov/cgi-bin/browse-edgar?action=getcompany&amp;CIK=0001852317&amp;type=8-K&amp;owner=include&amp;start=0&amp;count=10&amp;output=atom" rel="self" type="application/atom+xml" />
+    <title>Fidelity Wise Origin Bitcoin Fund (0001852317)</title>
+    <updated>2026-12-25T02:19:39-05:00</updated>
+</feed>

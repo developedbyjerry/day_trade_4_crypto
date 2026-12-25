@@ -1,0 +1,282 @@
+<?xml version="1.0" encoding="ISO-8859-1" ?>
+  <feed xmlns="http://www.w3.org/2005/Atom">
+    <author>
+      <email>webmaster@sec.gov</email>
+      <name>Webmaster</name>
+    </author>
+    <company-info>
+      <addresses>
+        <address type="mailing">
+          <city>CASTLE ROCK</city>
+          <state>CO</state>
+          <street1>85 RIO GRANDE DRIVE, SUITE 200</street1>
+          <zip>80104</zip>
+        </address>
+        <address type="business">
+          <city>CASTLE ROCK</city>
+          <phone>303-794-2000</phone>
+          <state>CO</state>
+          <street1>85 RIO GRANDE DRIVE, SUITE 200</street1>
+          <zip>80104</zip>
+        </address>
+      </addresses>
+      <assigned-sic>6199</assigned-sic>
+      <assigned-sic-desc>FINANCE SERVICES</assigned-sic-desc>
+      <assigned-sic-href>https://www.sec.gov/cgi-bin/browse-edgar?action=getcompany&amp;SIC=6199&amp;owner=include&amp;count=10</assigned-sic-href>
+      <cik>0001167419</cik>
+      <cik-href>https://www.sec.gov/cgi-bin/browse-edgar?action=getcompany&amp;CIK=0001167419&amp;owner=include&amp;count=10</cik-href>
+      <conformed-name>Riot Platforms, Inc.</conformed-name>
+      <fiscal-year-end>1231</fiscal-year-end>
+      <formerly-names count="5">
+        <names>
+          <date>2005-10-31</date>
+          <name>ASPENBIO INC</name>
+        </names>
+        <names>
+          <date>2012-12-13</date>
+          <name>AspenBio Pharma, Inc.</name>
+        </names>
+        <names>
+          <date>2017-09-29</date>
+          <name>Bioptix, Inc.</name>
+        </names>
+        <names>
+          <date>2022-12-19</date>
+          <name>Riot Blockchain, Inc.</name>
+        </names>
+        <names>
+          <date>2016-11-30</date>
+          <name>Venaxis, Inc.</name>
+        </names>
+      </formerly-names>
+      <state-location>CO</state-location>
+      <state-location-href>https://www.sec.gov/cgi-bin/browse-edgar?action=getcompany&amp;State=CO&amp;owner=include&amp;count=10</state-location-href>
+      <state-of-incorporation>NV</state-of-incorporation>
+    </company-info>
+    <entry>
+      <category label="form type" scheme="https://www.sec.gov/" term="8-K" />
+      <content type="text/xml">
+        <accession-number>0001104659-26-122368</accession-number>
+        <act>34</act>
+        <file-number>001-33675</file-number>
+        <file-number-href>https://www.sec.gov/cgi-bin/browse-edgar?action=getcompany&amp;filenum=001-33675&amp;owner=include&amp;count=10</file-number-href>
+        <filing-date>2026-11-04</filing-date>
+        <filing-href>https://www.sec.gov/Archives/edgar/data/1167419/000110465926122368/0001104659-26-122368-index.htm</filing-href>
+        <filing-type>8-K</filing-type>
+        <film-number>261520056</film-number>
+        <form-name>Current report</form-name>
+        <items-desc>items 1.02, 2.02 and 9.01</items-desc>
+        <size>12 MB</size>
+        <xbrl_href>https://www.sec.gov/cgi-bin/viewer?action=view&amp;amp;cik=1167419&amp;amp;accession_number=0001104659-26-122368&amp;amp;xbrl_type=f</xbrl_href>
+      </content>
+      <id>urn:tag:sec.gov,2008:accession-number=0001104659-26-122368</id>
+      <link href="https://www.sec.gov/Archives/edgar/data/1167419/000110465926122368/0001104659-26-122368-index.htm" rel="alternate" type="text/html" />
+      <summary type="html">&amp;lt;b&amp;gt;Filed:&amp;lt;/b&amp;gt; 2026-11-04 &amp;lt;b&amp;gt;AccNo:&amp;lt;/b&amp;gt; 0001104659-26-122368  &amp;lt;b&amp;gt;Size:&amp;lt;/b&amp;gt; 12 MB&amp;lt;br&amp;gt;Item 1.02: Termination of a Material Definitive Agreement&amp;lt;br&amp;gt;Item 2.02: Results of Operations and Financial Condition&amp;lt;br&amp;gt;Item 9.01: Financial Statements and Exhibits</summary>
+      <title>8-K  - Current report</title>
+      <updated>2026-11-04T07:30:37-05:00</updated>
+    </entry>
+    <entry>
+      <category label="form type" scheme="https://www.sec.gov/" term="8-K" />
+      <content type="text/xml">
+        <accession-number>0001104659-26-115855</accession-number>
+        <act>34</act>
+        <file-number>001-33675</file-number>
+        <file-number-href>https://www.sec.gov/cgi-bin/browse-edgar?action=getcompany&amp;filenum=001-33675&amp;owner=include&amp;count=10</file-number-href>
+        <filing-date>2026-10-14</filing-date>
+        <filing-href>https://www.sec.gov/Archives/edgar/data/1167419/000110465926115855/0001104659-26-115855-index.htm</filing-href>
+        <filing-type>8-K</filing-type>
+        <film-number>261460268</film-number>
+        <form-name>Current report</form-name>
+        <items-desc>item 1.01</items-desc>
+        <size>154 KB</size>
+        <xbrl_href>https://www.sec.gov/cgi-bin/viewer?action=view&amp;amp;cik=1167419&amp;amp;accession_number=0001104659-26-115855&amp;amp;xbrl_type=f</xbrl_href>
+      </content>
+      <id>urn:tag:sec.gov,2008:accession-number=0001104659-26-115855</id>
+      <link href="https://www.sec.gov/Archives/edgar/data/1167419/000110465926115855/0001104659-26-115855-index.htm" rel="alternate" type="text/html" />
+      <summary type="html">&amp;lt;b&amp;gt;Filed:&amp;lt;/b&amp;gt; 2026-10-14 &amp;lt;b&amp;gt;AccNo:&amp;lt;/b&amp;gt; 0001104659-26-115855  &amp;lt;b&amp;gt;Size:&amp;lt;/b&amp;gt; 154 KB&amp;lt;br&amp;gt;Item 1.01: Entry into a Material Definitive Agreement</summary>
+      <title>8-K  - Current report</title>
+      <updated>2026-10-14T16:30:33-04:00</updated>
+    </entry>
+    <entry>
+      <category label="form type" scheme="https://www.sec.gov/" term="8-K" />
+      <content type="text/xml">
+        <accession-number>0001104659-26-114374</accession-number>
+        <act>34</act>
+        <file-number>001-33675</file-number>
+        <file-number-href>https://www.sec.gov/cgi-bin/browse-edgar?action=getcompany&amp;filenum=001-33675&amp;owner=include&amp;count=10</file-number-href>
+        <filing-date>2026-10-07</filing-date>
+        <filing-href>https://www.sec.gov/Archives/edgar/data/1167419/000110465926114374/0001104659-26-114374-index.htm</filing-href>
+        <filing-type>8-K</filing-type>
+        <film-number>261447341</film-number>
+        <form-name>Current report</form-name>
+        <items-desc>items 5.05 and 9.01</items-desc>
+        <size>257 KB</size>
+        <xbrl_href>https://www.sec.gov/cgi-bin/viewer?action=view&amp;amp;cik=1167419&amp;amp;accession_number=0001104659-26-114374&amp;amp;xbrl_type=f</xbrl_href>
+      </content>
+      <id>urn:tag:sec.gov,2008:accession-number=0001104659-26-114374</id>
+      <link href="https://www.sec.gov/Archives/edgar/data/1167419/000110465926114374/0001104659-26-114374-index.htm" rel="alternate" type="text/html" />
+      <summary type="html">&amp;lt;b&amp;gt;Filed:&amp;lt;/b&amp;gt; 2026-10-07 &amp;lt;b&amp;gt;AccNo:&amp;lt;/b&amp;gt; 0001104659-26-114374  &amp;lt;b&amp;gt;Size:&amp;lt;/b&amp;gt; 257 KB&amp;lt;br&amp;gt;Item 5.05: Amendments to the Registrant&apos;s Code of Ethics, or Waiver of a Provision of the Code of Ethics&amp;lt;br&amp;gt;Item 9.01: Financial Statements and Exhibits</summary>
+      <title>8-K  - Current report</title>
+      <updated>2026-10-07T16:30:32-04:00</updated>
+    </entry>
+    <entry>
+      <category label="form type" scheme="https://www.sec.gov/" term="8-K" />
+      <content type="text/xml">
+        <accession-number>0001104659-26-111003</accession-number>
+        <act>34</act>
+        <file-number>001-33675</file-number>
+        <file-number-href>https://www.sec.gov/cgi-bin/browse-edgar?action=getcompany&amp;filenum=001-33675&amp;owner=include&amp;count=10</file-number-href>
+        <filing-date>2026-09-25</filing-date>
+        <filing-href>https://www.sec.gov/Archives/edgar/data/1167419/000110465926111003/0001104659-26-111003-index.htm</filing-href>
+        <filing-type>8-K</filing-type>
+        <film-number>261410781</film-number>
+        <form-name>Current report</form-name>
+        <items-desc>item 1.02</items-desc>
+        <size>153 KB</size>
+        <xbrl_href>https://www.sec.gov/cgi-bin/viewer?action=view&amp;amp;cik=1167419&amp;amp;accession_number=0001104659-26-111003&amp;amp;xbrl_type=f</xbrl_href>
+      </content>
+      <id>urn:tag:sec.gov,2008:accession-number=0001104659-26-111003</id>
+      <link href="https://www.sec.gov/Archives/edgar/data/1167419/000110465926111003/0001104659-26-111003-index.htm" rel="alternate" type="text/html" />
+      <summary type="html">&amp;lt;b&amp;gt;Filed:&amp;lt;/b&amp;gt; 2026-09-25 &amp;lt;b&amp;gt;AccNo:&amp;lt;/b&amp;gt; 0001104659-26-111003  &amp;lt;b&amp;gt;Size:&amp;lt;/b&amp;gt; 153 KB&amp;lt;br&amp;gt;Item 1.02: Termination of a Material Definitive Agreement</summary>
+      <title>8-K  - Current report</title>
+      <updated>2026-09-25T16:30:38-04:00</updated>
+    </entry>
+    <entry>
+      <category label="form type" scheme="https://www.sec.gov/" term="8-K" />
+      <content type="text/xml">
+        <accession-number>0001104659-26-097330</accession-number>
+        <act>34</act>
+        <file-number>001-33675</file-number>
+        <file-number-href>https://www.sec.gov/cgi-bin/browse-edgar?action=getcompany&amp;filenum=001-33675&amp;owner=include&amp;count=10</file-number-href>
+        <filing-date>2026-08-14</filing-date>
+        <filing-href>https://www.sec.gov/Archives/edgar/data/1167419/000110465926097330/0001104659-26-097330-index.htm</filing-href>
+        <filing-type>8-K</filing-type>
+        <film-number>261283389</film-number>
+        <form-name>Current report</form-name>
+        <items-desc>items 1.01 and 2.03</items-desc>
+        <size>157 KB</size>
+        <xbrl_href>https://www.sec.gov/cgi-bin/viewer?action=view&amp;amp;cik=1167419&amp;amp;accession_number=0001104659-26-097330&amp;amp;xbrl_type=f</xbrl_href>
+      </content>
+      <id>urn:tag:sec.gov,2008:accession-number=0001104659-26-097330</id>
+      <link href="https://www.sec.gov/Archives/edgar/data/1167419/000110465926097330/0001104659-26-097330-index.htm" rel="alternate" type="text/html" />
+      <summary type="html">&amp;lt;b&amp;gt;Filed:&amp;lt;/b&amp;gt; 2026-08-14 &amp;lt;b&amp;gt;AccNo:&amp;lt;/b&amp;gt; 0001104659-26-097330  &amp;lt;b&amp;gt;Size:&amp;lt;/b&amp;gt; 157 KB&amp;lt;br&amp;gt;Item 1.01: Entry into a Material Definitive Agreement&amp;lt;br&amp;gt;Item 2.03: Creation of a Direct Financial Obligation or an Obligation under an Off-Balance Sheet Arrangement of a Registrant</summary>
+      <title>8-K  - Current report</title>
+      <updated>2026-08-14T17:00:29-04:00</updated>
+    </entry>
+    <entry>
+      <category label="form type" scheme="https://www.sec.gov/" term="8-K" />
+      <content type="text/xml">
+        <accession-number>0001104659-26-093406</accession-number>
+        <act>34</act>
+        <file-number>001-33675</file-number>
+        <file-number-href>https://www.sec.gov/cgi-bin/browse-edgar?action=getcompany&amp;filenum=001-33675&amp;owner=include&amp;count=10</file-number-href>
+        <filing-date>2026-08-10</filing-date>
+        <filing-href>https://www.sec.gov/Archives/edgar/data/1167419/000110465926093406/0001104659-26-093406-index.htm</filing-href>
+        <filing-type>8-K</filing-type>
+        <film-number>261258774</film-number>
+        <form-name>Current report</form-name>
+        <items-desc>items 2.02, 8.01 and 9.01</items-desc>
+        <size>6 MB</size>
+        <xbrl_href>https://www.sec.gov/cgi-bin/viewer?action=view&amp;amp;cik=1167419&amp;amp;accession_number=0001104659-26-093406&amp;amp;xbrl_type=f</xbrl_href>
+      </content>
+      <id>urn:tag:sec.gov,2008:accession-number=0001104659-26-093406</id>
+      <link href="https://www.sec.gov/Archives/edgar/data/1167419/000110465926093406/0001104659-26-093406-index.htm" rel="alternate" type="text/html" />
+      <summary type="html">&amp;lt;b&amp;gt;Filed:&amp;lt;/b&amp;gt; 2026-08-10 &amp;lt;b&amp;gt;AccNo:&amp;lt;/b&amp;gt; 0001104659-26-093406  &amp;lt;b&amp;gt;Size:&amp;lt;/b&amp;gt; 6 MB&amp;lt;br&amp;gt;Item 2.02: Results of Operations and Financial Condition&amp;lt;br&amp;gt;Item 8.01: Other Events&amp;lt;br&amp;gt;Item 9.01: Financial Statements and Exhibits</summary>
+      <title>8-K  - Current report</title>
+      <updated>2026-08-10T16:22:21-04:00</updated>
+    </entry>
+    <entry>
+      <category label="form type" scheme="https://www.sec.gov/" term="8-K" />
+      <content type="text/xml">
+        <accession-number>0001104659-26-074070</accession-number>
+        <act>34</act>
+        <file-number>001-33675</file-number>
+        <file-number-href>https://www.sec.gov/cgi-bin/browse-edgar?action=getcompany&amp;filenum=001-33675&amp;owner=include&amp;count=10</file-number-href>
+        <filing-date>2026-06-15</filing-date>
+        <filing-href>https://www.sec.gov/Archives/edgar/data/1167419/000110465926074070/0001104659-26-074070-index.htm</filing-href>
+        <filing-type>8-K</filing-type>
+        <film-number>261091290</film-number>
+        <form-name>Current report</form-name>
+        <items-desc>items 5.02, 5.07 and 9.01</items-desc>
+        <size>458 KB</size>
+        <xbrl_href>https://www.sec.gov/cgi-bin/viewer?action=view&amp;amp;cik=1167419&amp;amp;accession_number=0001104659-26-074070&amp;amp;xbrl_type=f</xbrl_href>
+      </content>
+      <id>urn:tag:sec.gov,2008:accession-number=0001104659-26-074070</id>
+      <link href="https://www.sec.gov/Archives/edgar/data/1167419/000110465926074070/0001104659-26-074070-index.htm" rel="alternate" type="text/html" />
+      <summary type="html">&amp;lt;b&amp;gt;Filed:&amp;lt;/b&amp;gt; 2026-06-15 &amp;lt;b&amp;gt;AccNo:&amp;lt;/b&amp;gt; 0001104659-26-074070  &amp;lt;b&amp;gt;Size:&amp;lt;/b&amp;gt; 458 KB&amp;lt;br&amp;gt;Item 5.02: Departure of Directors or Certain Officers; Election of Directors; Appointment of Certain Officers: Compensatory Arrangements of Certain Officers&amp;lt;br&amp;gt;Item 5.07: Submission of Matters to a Vote of Security Holders&amp;lt;br&amp;gt;Item 9.01: Financial Statements and Exhibits</summary>
+      <title>8-K  - Current report</title>
+      <updated>2026-06-15T16:31:22-04:00</updated>
+    </entry>
+    <entry>
+      <category label="form type" scheme="https://www.sec.gov/" term="8-K" />
+      <content type="text/xml">
+        <accession-number>0001104659-26-052943</accession-number>
+        <act>34</act>
+        <file-number>001-33675</file-number>
+        <file-number-href>https://www.sec.gov/cgi-bin/browse-edgar?action=getcompany&amp;filenum=001-33675&amp;owner=include&amp;count=10</file-number-href>
+        <filing-date>2026-04-30</filing-date>
+        <filing-href>https://www.sec.gov/Archives/edgar/data/1167419/000110465926052943/0001104659-26-052943-index.htm</filing-href>
+        <filing-type>8-K</filing-type>
+        <film-number>26925571</film-number>
+        <form-name>Current report</form-name>
+        <items-desc>items 2.02 and 9.01</items-desc>
+        <size>6 MB</size>
+        <xbrl_href>https://www.sec.gov/cgi-bin/viewer?action=view&amp;amp;cik=1167419&amp;amp;accession_number=0001104659-26-052943&amp;amp;xbrl_type=f</xbrl_href>
+      </content>
+      <id>urn:tag:sec.gov,2008:accession-number=0001104659-26-052943</id>
+      <link href="https://www.sec.gov/Archives/edgar/data/1167419/000110465926052943/0001104659-26-052943-index.htm" rel="alternate" type="text/html" />
+      <summary type="html">&amp;lt;b&amp;gt;Filed:&amp;lt;/b&amp;gt; 2026-04-30 &amp;lt;b&amp;gt;AccNo:&amp;lt;/b&amp;gt; 0001104659-26-052943  &amp;lt;b&amp;gt;Size:&amp;lt;/b&amp;gt; 6 MB&amp;lt;br&amp;gt;Item 2.02: Results of Operations and Financial Condition&amp;lt;br&amp;gt;Item 9.01: Financial Statements and Exhibits</summary>
+      <title>8-K  - Current report</title>
+      <updated>2026-04-30T16:15:27-04:00</updated>
+    </entry>
+    <entry>
+      <category label="form type" scheme="https://www.sec.gov/" term="8-K" />
+      <content type="text/xml">
+        <accession-number>0001104659-26-049432</accession-number>
+        <act>34</act>
+        <file-number>001-33675</file-number>
+        <file-number-href>https://www.sec.gov/cgi-bin/browse-edgar?action=getcompany&amp;filenum=001-33675&amp;owner=include&amp;count=10</file-number-href>
+        <filing-date>2026-04-27</filing-date>
+        <filing-href>https://www.sec.gov/Archives/edgar/data/1167419/000110465926049432/0001104659-26-049432-index.htm</filing-href>
+        <filing-type>8-K</filing-type>
+        <film-number>26900861</film-number>
+        <form-name>Current report</form-name>
+        <items-desc>items 1.01, 2.03 and 9.01</items-desc>
+        <size>873 KB</size>
+        <xbrl_href>https://www.sec.gov/cgi-bin/viewer?action=view&amp;amp;cik=1167419&amp;amp;accession_number=0001104659-26-049432&amp;amp;xbrl_type=f</xbrl_href>
+      </content>
+      <id>urn:tag:sec.gov,2008:accession-number=0001104659-26-049432</id>
+      <link href="https://www.sec.gov/Archives/edgar/data/1167419/000110465926049432/0001104659-26-049432-index.htm" rel="alternate" type="text/html" />
+      <summary type="html">&amp;lt;b&amp;gt;Filed:&amp;lt;/b&amp;gt; 2026-04-27 &amp;lt;b&amp;gt;AccNo:&amp;lt;/b&amp;gt; 0001104659-26-049432  &amp;lt;b&amp;gt;Size:&amp;lt;/b&amp;gt; 873 KB&amp;lt;br&amp;gt;Item 1.01: Entry into a Material Definitive Agreement&amp;lt;br&amp;gt;Item 2.03: Creation of a Direct Financial Obligation or an Obligation under an Off-Balance Sheet Arrangement of a Registrant&amp;lt;br&amp;gt;Item 9.01: Financial Statements and Exhibits</summary>
+      <title>8-K  - Current report</title>
+      <updated>2026-04-27T16:05:33-04:00</updated>
+    </entry>
+    <entry>
+      <category label="form type" scheme="https://www.sec.gov/" term="8-K" />
+      <content type="text/xml">
+        <accession-number>0001104659-26-038545</accession-number>
+        <act>34</act>
+        <file-number>001-33675</file-number>
+        <file-number-href>https://www.sec.gov/cgi-bin/browse-edgar?action=getcompany&amp;filenum=001-33675&amp;owner=include&amp;count=10</file-number-href>
+        <filing-date>2026-04-01</filing-date>
+        <filing-href>https://www.sec.gov/Archives/edgar/data/1167419/000110465926038545/0001104659-26-038545-index.htm</filing-href>
+        <filing-type>8-K</filing-type>
+        <film-number>26828710</film-number>
+        <form-name>Current report</form-name>
+        <items-desc>items 5.03 and 9.01</items-desc>
+        <size>481 KB</size>
+        <xbrl_href>https://www.sec.gov/cgi-bin/viewer?action=view&amp;amp;cik=1167419&amp;amp;accession_number=0001104659-26-038545&amp;amp;xbrl_type=f</xbrl_href>
+      </content>
+      <id>urn:tag:sec.gov,2008:accession-number=0001104659-26-038545</id>
+      <link href="https://www.sec.gov/Archives/edgar/data/1167419/000110465926038545/0001104659-26-038545-index.htm" rel="alternate" type="text/html" />
+      <summary type="html">&amp;lt;b&amp;gt;Filed:&amp;lt;/b&amp;gt; 2026-04-01 &amp;lt;b&amp;gt;AccNo:&amp;lt;/b&amp;gt; 0001104659-26-038545  &amp;lt;b&amp;gt;Size:&amp;lt;/b&amp;gt; 481 KB&amp;lt;br&amp;gt;Item 5.03: Amendments to Articles of Incorporation or Bylaws; Change in Fiscal Year&amp;lt;br&amp;gt;Item 9.01: Financial Statements and Exhibits</summary>
+      <title>8-K  - Current report</title>
+      <updated>2026-04-01T16:30:11-04:00</updated>
+    </entry>
+    <id>https://www.sec.gov/cgi-bin/browse-edgar?action=getcompany&amp;CIK=0001167419</id>
+    <link href="https://www.sec.gov/cgi-bin/browse-edgar?action=getcompany&amp;CIK=0001167419&amp;type=8-K&amp;owner=include&amp;start=0&amp;count=10" rel="alternate" type="text/html" />
+    <link href="https://www.sec.gov/cgi-bin/browse-edgar?action=getcompany&amp;CIK=0001167419&amp;type=8-K&amp;owner=include&amp;start=0&amp;count=10&amp;output=atom" rel="self" type="application/atom+xml" />
+    <link href="https://www.sec.gov/cgi-bin/browse-edgar?action=getcompany&amp;CIK=0001167419&amp;type=8-K%25&amp;datea=&amp;dateb=&amp;owner=include&amp;count=10&amp;output=atom&amp;start=10" rel="next" type="application/atom+xml" />
+    <title>Riot Platforms, Inc. (0001167419)</title>
+    <updated>2026-12-25T02:19:37-05:00</updated>
+</feed>

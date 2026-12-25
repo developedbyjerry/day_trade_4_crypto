@@ -1,0 +1,42 @@
+{
+ "261": {
+  "cik_str": 1783879,
+  "ticker": "HOOD",
+  "title": "Robinhood Markets, Inc."
+ },
+ "548": {
+  "cik_str": 1050446,
+  "ticker": "MSTR",
+  "title": "Strategy Inc"
+ },
+ "556": {
+  "cik_str": 1679788,
+  "ticker": "COIN",
+  "title": "Coinbase Global, Inc."
+ },
+ "1232": {
+  "cik_str": 1167419,
+  "ticker": "RIOT",
+  "title": "Riot Platforms, Inc."
+ },
+ "2227": {
+  "cik_str": 1507605,
+  "ticker": "MARA",
+  "title": "MARA Holdings, Inc."
+ },
+ "7035": {
+  "cik_str": 1852317,
+  "ticker": "FBTC",
+  "title": "Fidelity Wise Origin Bitcoin Fund"
+ },
+ "7121": {
+  "cik_str": 2000638,
+  "ticker": "ETHA",
+  "title": "iShares Ethereum Trust ETF"
+ },
+ "7358": {
+  "cik_str": 1980994,
+  "ticker": "IBIT",
+  "title": "iShares Bitcoin Trust ETF"
+ }
+}

@@ -1,0 +1,270 @@
+<?xml version="1.0" encoding="ISO-8859-1" ?>
+  <feed xmlns="http://www.w3.org/2005/Atom">
+    <author>
+      <email>webmaster@sec.gov</email>
+      <name>Webmaster</name>
+    </author>
+    <company-info>
+      <addresses>
+        <address type="mailing">
+          <city>TYSONS CORNER</city>
+          <state>VA</state>
+          <street1>1850 TOWERS CRESCENT PLAZA</street1>
+          <zip>22182</zip>
+        </address>
+        <address type="business">
+          <city>TYSONS CORNER</city>
+          <phone>703-848-8600</phone>
+          <state>VA</state>
+          <street1>1850 TOWERS CRESCENT PLAZA</street1>
+          <zip>22182</zip>
+        </address>
+      </addresses>
+      <assigned-sic>6199</assigned-sic>
+      <assigned-sic-desc>FINANCE SERVICES</assigned-sic-desc>
+      <assigned-sic-href>https://www.sec.gov/cgi-bin/browse-edgar?action=getcompany&amp;SIC=6199&amp;owner=include&amp;count=10</assigned-sic-href>
+      <cik>0001050446</cik>
+      <cik-href>https://www.sec.gov/cgi-bin/browse-edgar?action=getcompany&amp;CIK=0001050446&amp;owner=include&amp;count=10</cik-href>
+      <conformed-name>Strategy Inc</conformed-name>
+      <fiscal-year-end>1231</fiscal-year-end>
+      <formerly-names count="2">
+        <names>
+          <date>2025-08-11</date>
+          <name>MICROSTRATEGY Inc</name>
+        </names>
+        <names>
+          <date>2025-08-11</date>
+          <name>MICROSTRATEGY INC</name>
+        </names>
+      </formerly-names>
+      <state-location>VA</state-location>
+      <state-location-href>https://www.sec.gov/cgi-bin/browse-edgar?action=getcompany&amp;State=VA&amp;owner=include&amp;count=10</state-location-href>
+      <state-of-incorporation>DE</state-of-incorporation>
+    </company-info>
+    <entry>
+      <category label="form type" scheme="https://www.sec.gov/" term="8-K" />
+      <content type="text/xml">
+        <accession-number>0001193125-26-504333</accession-number>
+        <act>34</act>
+        <file-number>001-42509</file-number>
+        <file-number-href>https://www.sec.gov/cgi-bin/browse-edgar?action=getcompany&amp;filenum=001-42509&amp;owner=include&amp;count=10</file-number-href>
+        <filing-date>2026-12-21</filing-date>
+        <filing-href>https://www.sec.gov/Archives/edgar/data/1050446/000119312526504333/0001193125-26-504333-index.htm</filing-href>
+        <filing-type>8-K</filing-type>
+        <film-number>261662211</film-number>
+        <form-name>Current report</form-name>
+        <items-desc>items 7.01 and 8.01</items-desc>
+        <size>512 KB</size>
+        <xbrl_href>https://www.sec.gov/cgi-bin/viewer?action=view&amp;amp;cik=1050446&amp;amp;accession_number=0001193125-26-504333&amp;amp;xbrl_type=f</xbrl_href>
+      </content>
+      <id>urn:tag:sec.gov,2008:accession-number=0001193125-26-504333</id>
+      <link href="https://www.sec.gov/Archives/edgar/data/1050446/000119312526504333/0001193125-26-504333-index.htm" rel="alternate" type="text/html" />
+      <summary type="html">&amp;lt;b&amp;gt;Filed:&amp;lt;/b&amp;gt; 2026-12-21 &amp;lt;b&amp;gt;AccNo:&amp;lt;/b&amp;gt; 0001193125-26-504333  &amp;lt;b&amp;gt;Size:&amp;lt;/b&amp;gt; 512 KB&amp;lt;br&amp;gt;Item 7.01: Regulation FD Disclosure&amp;lt;br&amp;gt;Item 8.01: Other Events</summary>
+      <title>8-K  - Current report</title>
+      <updated>2026-12-21T08:00:15-05:00</updated>
+    </entry>
+    <entry>
+      <category label="form type" scheme="https://www.sec.gov/" term="8-K" />
+      <content type="text/xml">
+        <accession-number>0001193125-26-498519</accession-number>
+        <act>34</act>
+        <file-number>001-42509</file-number>
+        <file-number-href>https://www.sec.gov/cgi-bin/browse-edgar?action=getcompany&amp;filenum=001-42509&amp;owner=include&amp;count=10</file-number-href>
+        <filing-date>2026-12-16</filing-date>
+        <filing-href>https://www.sec.gov/Archives/edgar/data/1050446/000119312526498519/0001193125-26-498519-index.htm</filing-href>
+        <filing-type>8-K</filing-type>
+        <film-number>261650467</film-number>
+        <form-name>Current report</form-name>
+        <items-desc>item 8.01</items-desc>
+        <size>480 KB</size>
+        <xbrl_href>https://www.sec.gov/cgi-bin/viewer?action=view&amp;amp;cik=1050446&amp;amp;accession_number=0001193125-26-498519&amp;amp;xbrl_type=f</xbrl_href>
+      </content>
+      <id>urn:tag:sec.gov,2008:accession-number=0001193125-26-498519</id>
+      <link href="https://www.sec.gov/Archives/edgar/data/1050446/000119312526498519/0001193125-26-498519-index.htm" rel="alternate" type="text/html" />
+      <summary type="html">&amp;lt;b&amp;gt;Filed:&amp;lt;/b&amp;gt; 2026-12-16 &amp;lt;b&amp;gt;AccNo:&amp;lt;/b&amp;gt; 0001193125-26-498519  &amp;lt;b&amp;gt;Size:&amp;lt;/b&amp;gt; 480 KB&amp;lt;br&amp;gt;Item 8.01: Other Events</summary>
+      <title>8-K  - Current report</title>
+      <updated>2026-12-16T08:00:15-05:00</updated>
+    </entry>
+    <entry>
+      <category label="form type" scheme="https://www.sec.gov/" term="8-K" />
+      <content type="text/xml">
+        <accession-number>0001193125-26-495265</accession-number>
+        <act>34</act>
+        <file-number>001-42509</file-number>
+        <file-number-href>https://www.sec.gov/cgi-bin/browse-edgar?action=getcompany&amp;filenum=001-42509&amp;owner=include&amp;count=10</file-number-href>
+        <filing-date>2026-12-14</filing-date>
+        <filing-href>https://www.sec.gov/Archives/edgar/data/1050446/000119312526495265/0001193125-26-495265-index.htm</filing-href>
+        <filing-type>8-K</filing-type>
+        <film-number>261643678</film-number>
+        <form-name>Current report</form-name>
+        <items-desc>items 7.01 and 8.01</items-desc>
+        <size>511 KB</size>
+        <xbrl_href>https://www.sec.gov/cgi-bin/viewer?action=view&amp;amp;cik=1050446&amp;amp;accession_number=0001193125-26-495265&amp;amp;xbrl_type=f</xbrl_href>
+      </content>
+      <id>urn:tag:sec.gov,2008:accession-number=0001193125-26-495265</id>
+      <link href="https://www.sec.gov/Archives/edgar/data/1050446/000119312526495265/0001193125-26-495265-index.htm" rel="alternate" type="text/html" />
+      <summary type="html">&amp;lt;b&amp;gt;Filed:&amp;lt;/b&amp;gt; 2026-12-14 &amp;lt;b&amp;gt;AccNo:&amp;lt;/b&amp;gt; 0001193125-26-495265  &amp;lt;b&amp;gt;Size:&amp;lt;/b&amp;gt; 511 KB&amp;lt;br&amp;gt;Item 7.01: Regulation FD Disclosure&amp;lt;br&amp;gt;Item 8.01: Other Events</summary>
+      <title>8-K  - Current report</title>
+      <updated>2026-12-14T08:00:18-05:00</updated>
+    </entry>
+    <entry>
+      <category label="form type" scheme="https://www.sec.gov/" term="8-K" />
+      <content type="text/xml">
+        <accession-number>0001193125-26-488929</accession-number>
+        <act>34</act>
+        <file-number>001-42509</file-number>
+        <file-number-href>https://www.sec.gov/cgi-bin/browse-edgar?action=getcompany&amp;filenum=001-42509&amp;owner=include&amp;count=10</file-number-href>
+        <filing-date>2026-12-07</filing-date>
+        <filing-href>https://www.sec.gov/Archives/edgar/data/1050446/000119312526488929/0001193125-26-488929-index.htm</filing-href>
+        <filing-type>8-K</filing-type>
+        <film-number>261628525</film-number>
+        <form-name>Current report</form-name>
+        <items-desc>items 7.01 and 8.01</items-desc>
+        <size>512 KB</size>
+        <xbrl_href>https://www.sec.gov/cgi-bin/viewer?action=view&amp;amp;cik=1050446&amp;amp;accession_number=0001193125-26-488929&amp;amp;xbrl_type=f</xbrl_href>
+      </content>
+      <id>urn:tag:sec.gov,2008:accession-number=0001193125-26-488929</id>
+      <link href="https://www.sec.gov/Archives/edgar/data/1050446/000119312526488929/0001193125-26-488929-index.htm" rel="alternate" type="text/html" />
+      <summary type="html">&amp;lt;b&amp;gt;Filed:&amp;lt;/b&amp;gt; 2026-12-07 &amp;lt;b&amp;gt;AccNo:&amp;lt;/b&amp;gt; 0001193125-26-488929  &amp;lt;b&amp;gt;Size:&amp;lt;/b&amp;gt; 512 KB&amp;lt;br&amp;gt;Item 7.01: Regulation FD Disclosure&amp;lt;br&amp;gt;Item 8.01: Other Events</summary>
+      <title>8-K  - Current report</title>
+      <updated>2026-12-07T08:00:16-05:00</updated>
+    </entry>
+    <entry>
+      <category label="form type" scheme="https://www.sec.gov/" term="8-K" />
+      <content type="text/xml">
+        <accession-number>0001193125-26-480940</accession-number>
+        <act>34</act>
+        <file-number>001-42509</file-number>
+        <file-number-href>https://www.sec.gov/cgi-bin/browse-edgar?action=getcompany&amp;filenum=001-42509&amp;owner=include&amp;count=10</file-number-href>
+        <filing-date>2026-11-30</filing-date>
+        <filing-href>https://www.sec.gov/Archives/edgar/data/1050446/000119312526480940/0001193125-26-480940-index.htm</filing-href>
+        <filing-type>8-K</filing-type>
+        <film-number>261608951</film-number>
+        <form-name>Current report</form-name>
+        <items-desc>items 7.01 and 8.01</items-desc>
+        <size>511 KB</size>
+        <xbrl_href>https://www.sec.gov/cgi-bin/viewer?action=view&amp;amp;cik=1050446&amp;amp;accession_number=0001193125-26-480940&amp;amp;xbrl_type=f</xbrl_href>
+      </content>
+      <id>urn:tag:sec.gov,2008:accession-number=0001193125-26-480940</id>
+      <link href="https://www.sec.gov/Archives/edgar/data/1050446/000119312526480940/0001193125-26-480940-index.htm" rel="alternate" type="text/html" />
+      <summary type="html">&amp;lt;b&amp;gt;Filed:&amp;lt;/b&amp;gt; 2026-11-30 &amp;lt;b&amp;gt;AccNo:&amp;lt;/b&amp;gt; 0001193125-26-480940  &amp;lt;b&amp;gt;Size:&amp;lt;/b&amp;gt; 511 KB&amp;lt;br&amp;gt;Item 7.01: Regulation FD Disclosure&amp;lt;br&amp;gt;Item 8.01: Other Events</summary>
+      <title>8-K  - Current report</title>
+      <updated>2026-11-30T08:00:14-05:00</updated>
+    </entry>
+    <entry>
+      <category label="form type" scheme="https://www.sec.gov/" term="8-K" />
+      <content type="text/xml">
+        <accession-number>0001193125-26-470961</accession-number>
+        <act>34</act>
+        <file-number>001-42509</file-number>
+        <file-number-href>https://www.sec.gov/cgi-bin/browse-edgar?action=getcompany&amp;filenum=001-42509&amp;owner=include&amp;count=10</file-number-href>
+        <filing-date>2026-11-23</filing-date>
+        <filing-href>https://www.sec.gov/Archives/edgar/data/1050446/000119312526470961/0001193125-26-470961-index.htm</filing-href>
+        <filing-type>8-K</filing-type>
+        <film-number>261580854</film-number>
+        <form-name>Current report</form-name>
+        <items-desc>items 7.01 and 8.01</items-desc>
+        <size>511 KB</size>
+        <xbrl_href>https://www.sec.gov/cgi-bin/viewer?action=view&amp;amp;cik=1050446&amp;amp;accession_number=0001193125-26-470961&amp;amp;xbrl_type=f</xbrl_href>
+      </content>
+      <id>urn:tag:sec.gov,2008:accession-number=0001193125-26-470961</id>
+      <link href="https://www.sec.gov/Archives/edgar/data/1050446/000119312526470961/0001193125-26-470961-index.htm" rel="alternate" type="text/html" />
+      <summary type="html">&amp;lt;b&amp;gt;Filed:&amp;lt;/b&amp;gt; 2026-11-23 &amp;lt;b&amp;gt;AccNo:&amp;lt;/b&amp;gt; 0001193125-26-470961  &amp;lt;b&amp;gt;Size:&amp;lt;/b&amp;gt; 511 KB&amp;lt;br&amp;gt;Item 7.01: Regulation FD Disclosure&amp;lt;br&amp;gt;Item 8.01: Other Events</summary>
+      <title>8-K  - Current report</title>
+      <updated>2026-11-23T08:00:14-05:00</updated>
+    </entry>
+    <entry>
+      <category label="form type" scheme="https://www.sec.gov/" term="8-K" />
+      <content type="text/xml">
+        <accession-number>0001193125-26-462151</accession-number>
+        <act>34</act>
+        <file-number>001-42509</file-number>
+        <file-number-href>https://www.sec.gov/cgi-bin/browse-edgar?action=getcompany&amp;filenum=001-42509&amp;owner=include&amp;count=10</file-number-href>
+        <filing-date>2026-11-16</filing-date>
+        <filing-href>https://www.sec.gov/Archives/edgar/data/1050446/000119312526462151/0001193125-26-462151-index.htm</filing-href>
+        <filing-type>8-K</filing-type>
+        <film-number>261555524</film-number>
+        <form-name>Current report</form-name>
+        <items-desc>items 7.01 and 8.01</items-desc>
+        <size>593 KB</size>
+        <xbrl_href>https://www.sec.gov/cgi-bin/viewer?action=view&amp;amp;cik=1050446&amp;amp;accession_number=0001193125-26-462151&amp;amp;xbrl_type=f</xbrl_href>
+      </content>
+      <id>urn:tag:sec.gov,2008:accession-number=0001193125-26-462151</id>
+      <link href="https://www.sec.gov/Archives/edgar/data/1050446/000119312526462151/0001193125-26-462151-index.htm" rel="alternate" type="text/html" />
+      <summary type="html">&amp;lt;b&amp;gt;Filed:&amp;lt;/b&amp;gt; 2026-11-16 &amp;lt;b&amp;gt;AccNo:&amp;lt;/b&amp;gt; 0001193125-26-462151  &amp;lt;b&amp;gt;Size:&amp;lt;/b&amp;gt; 593 KB&amp;lt;br&amp;gt;Item 7.01: Regulation FD Disclosure&amp;lt;br&amp;gt;Item 8.01: Other Events</summary>
+      <title>8-K  - Current report</title>
+      <updated>2026-11-16T08:00:18-05:00</updated>
+    </entry>
+    <entry>
+      <category label="form type" scheme="https://www.sec.gov/" term="8-K" />
+      <content type="text/xml">
+        <accession-number>0001193125-26-452693</accession-number>
+        <act>34</act>
+        <file-number>001-42509</file-number>
+        <file-number-href>https://www.sec.gov/cgi-bin/browse-edgar?action=getcompany&amp;filenum=001-42509&amp;owner=include&amp;count=10</file-number-href>
+        <filing-date>2026-11-09</filing-date>
+        <filing-href>https://www.sec.gov/Archives/edgar/data/1050446/000119312526452693/0001193125-26-452693-index.htm</filing-href>
+        <filing-type>8-K</filing-type>
+        <film-number>261533869</film-number>
+        <form-name>Current report</form-name>
+        <items-desc>items 7.01 and 8.01</items-desc>
+        <size>503 KB</size>
+        <xbrl_href>https://www.sec.gov/cgi-bin/viewer?action=view&amp;amp;cik=1050446&amp;amp;accession_number=0001193125-26-452693&amp;amp;xbrl_type=f</xbrl_href>
+      </content>
+      <id>urn:tag:sec.gov,2008:accession-number=0001193125-26-452693</id>
+      <link href="https://www.sec.gov/Archives/edgar/data/1050446/000119312526452693/0001193125-26-452693-index.htm" rel="alternate" type="text/html" />
+      <summary type="html">&amp;lt;b&amp;gt;Filed:&amp;lt;/b&amp;gt; 2026-11-09 &amp;lt;b&amp;gt;AccNo:&amp;lt;/b&amp;gt; 0001193125-26-452693  &amp;lt;b&amp;gt;Size:&amp;lt;/b&amp;gt; 503 KB&amp;lt;br&amp;gt;Item 7.01: Regulation FD Disclosure&amp;lt;br&amp;gt;Item 8.01: Other Events</summary>
+      <title>8-K  - Current report</title>
+      <updated>2026-11-09T08:00:15-05:00</updated>
+    </entry>
+    <entry>
+      <category label="form type" scheme="https://www.sec.gov/" term="8-K" />
+      <content type="text/xml">
+        <accession-number>0001193125-26-442707</accession-number>
+        <act>34</act>
+        <file-number>001-42509</file-number>
+        <file-number-href>https://www.sec.gov/cgi-bin/browse-edgar?action=getcompany&amp;filenum=001-42509&amp;owner=include&amp;count=10</file-number-href>
+        <filing-date>2026-11-02</filing-date>
+        <filing-href>https://www.sec.gov/Archives/edgar/data/1050446/000119312526442707/0001193125-26-442707-index.htm</filing-href>
+        <filing-type>8-K</filing-type>
+        <film-number>261509928</film-number>
+        <form-name>Current report</form-name>
+        <items-desc>items 7.01 and 8.01</items-desc>
+        <size>503 KB</size>
+        <xbrl_href>https://www.sec.gov/cgi-bin/viewer?action=view&amp;amp;cik=1050446&amp;amp;accession_number=0001193125-26-442707&amp;amp;xbrl_type=f</xbrl_href>
+      </content>
+      <id>urn:tag:sec.gov,2008:accession-number=0001193125-26-442707</id>
+      <link href="https://www.sec.gov/Archives/edgar/data/1050446/000119312526442707/0001193125-26-442707-index.htm" rel="alternate" type="text/html" />
+      <summary type="html">&amp;lt;b&amp;gt;Filed:&amp;lt;/b&amp;gt; 2026-11-02 &amp;lt;b&amp;gt;AccNo:&amp;lt;/b&amp;gt; 0001193125-26-442707  &amp;lt;b&amp;gt;Size:&amp;lt;/b&amp;gt; 503 KB&amp;lt;br&amp;gt;Item 7.01: Regulation FD Disclosure&amp;lt;br&amp;gt;Item 8.01: Other Events</summary>
+      <title>8-K  - Current report</title>
+      <updated>2026-11-02T08:00:14-05:00</updated>
+    </entry>
+    <entry>
+      <category label="form type" scheme="https://www.sec.gov/" term="8-K" />
+      <content type="text/xml">
+        <accession-number>0001193125-26-437776</accession-number>
+        <act>34</act>
+        <file-number>001-42509</file-number>
+        <file-number-href>https://www.sec.gov/cgi-bin/browse-edgar?action=getcompany&amp;filenum=001-42509&amp;owner=include&amp;count=10</file-number-href>
+        <filing-date>2026-10-29</filing-date>
+        <filing-href>https://www.sec.gov/Archives/edgar/data/1050446/000119312526437776/0001193125-26-437776-index.htm</filing-href>
+        <filing-type>8-K</filing-type>
+        <film-number>261501681</film-number>
+        <form-name>Current report</form-name>
+        <items-desc>items 3.03, 5.03, 5.07, 7.01, 8.01 and 9.01</items-desc>
+        <size>3 MB</size>
+        <xbrl_href>https://www.sec.gov/cgi-bin/viewer?action=view&amp;amp;cik=1050446&amp;amp;accession_number=0001193125-26-437776&amp;amp;xbrl_type=f</xbrl_href>
+      </content>
+      <id>urn:tag:sec.gov,2008:accession-number=0001193125-26-437776</id>
+      <link href="https://www.sec.gov/Archives/edgar/data/1050446/000119312526437776/0001193125-26-437776-index.htm" rel="alternate" type="text/html" />
+      <summary type="html">&amp;lt;b&amp;gt;Filed:&amp;lt;/b&amp;gt; 2026-10-29 &amp;lt;b&amp;gt;AccNo:&amp;lt;/b&amp;gt; 0001193125-26-437776  &amp;lt;b&amp;gt;Size:&amp;lt;/b&amp;gt; 3 MB&amp;lt;br&amp;gt;Item 3.03: Material Modifications to Rights of Security Holders&amp;lt;br&amp;gt;Item 5.03: Amendments to Articles of Incorporation or Bylaws; Change in Fiscal Year&amp;lt;br&amp;gt;Item 5.07: Submission of Matters to a Vote of Security Holders&amp;lt;br&amp;gt;Item 7.01: Regulation FD Disclosure&amp;lt;br&amp;gt;Item 8.01: Other Events&amp;lt;br&amp;gt;Item 9.01: Financial Statements and Exhibits</summary>
+      <title>8-K  - Current report</title>
+      <updated>2026-10-29T16:05:18-04:00</updated>
+    </entry>
+    <id>https://www.sec.gov/cgi-bin/browse-edgar?action=getcompany&amp;CIK=0001050446</id>
+    <link href="https://www.sec.gov/cgi-bin/browse-edgar?action=getcompany&amp;CIK=0001050446&amp;type=8-K&amp;owner=include&amp;start=0&amp;count=10" rel="alternate" type="text/html" />
+    <link href="https://www.sec.gov/cgi-bin/browse-edgar?action=getcompany&amp;CIK=0001050446&amp;type=8-K&amp;owner=include&amp;start=0&amp;count=10&amp;output=atom" rel="self" type="application/atom+xml" />
+    <link href="https://www.sec.gov/cgi-bin/browse-edgar?action=getcompany&amp;CIK=0001050446&amp;type=8-K%25&amp;datea=&amp;dateb=&amp;owner=include&amp;count=10&amp;output=atom&amp;start=10" rel="next" type="application/atom+xml" />
+    <title>Strategy Inc (0001050446)</title>
+    <updated>2026-12-25T02:19:34-05:00</updated>
+</feed>
