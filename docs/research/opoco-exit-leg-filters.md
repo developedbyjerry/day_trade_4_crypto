@@ -26,6 +26,22 @@ All doc links are pinned to commit `2ec5e9ca69bc71f5826e0bf69b052832a0ee766b` of
 - Changelog: <https://github.com/binance/binance-spot-api-docs/blob/2ec5e9ca69bc71f5826e0bf69b052832a0ee766b/CHANGELOG.md>
 - Live BTCUSDT exchangeInfo (public market data, fetched 2026-12-23): <https://data-api.binance.vision/api/v3/exchangeInfo?symbol=BTCUSDT>
 
+## Testnet results (2026-12-25, issue #30)
+
+`tests/check_opoco_testnet.py`, run once on BTCUSDT at testnet.binance.vision. These settle the points marked
+**Unverified** below that they name; the text below is left as researched.
+
+- **Stop-leg notional**: checked at the stop price. With 0.00011 BTC bought, a stop at 48590.22 (5.34 USDT) went
+  live and one at 44545.45 (4.90 USDT) was refused, while the market was near 49549 (5.45 USDT).
+- **After a refusal**: both pending legs end with `status` `REJECTED` and `expiryReason` `REJECTED`, even when only
+  one breaks a rule. The list ends `ALL_DONE` / `ALL_DONE`, not `REJECT`. The Coin bought is back in `free`.
+- **Price already past the stop at the fill**: both legs are refused and nothing is sold (filled at 49533.10, stop at
+  49541.93). The list was accepted when sent.
+- **`FOK` on the working order**: accepted, and both legs went live for the full quantity.
+
+Limits: one run per case. Binance names no filter in `REJECTED`, so the causes are inferred from near-identical lists
+that went live. The testnet charged no commission, so the fee adjustment of the exit quantity was not exercised.
+
 ## Short answer
 
 - The pending legs are submitted **without a quantity**; their quantity, and therefore every

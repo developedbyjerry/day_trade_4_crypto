@@ -347,7 +347,7 @@ Decided in issue #28 (ADR 0011). Vocabulary: **Order List**, **Flatten**, **Prop
 
 One Binance OPOCO order list (`POST /api/v3/orderList/opoco` semantics):
 
-- **Working**: BUY `LIMIT`, price = trigger price plus `entry_buffer_pct`, rounded up to the tick (`entry_limit`). All or nothing (`FOK`), so the exits never protect a partial fill. Binance's docs accept `FOK` on an OPOCO working order (issue #3); a signed Testnet order is still to confirm it (#30). If that contradicts the docs, stop and decide again; do not substitute silently.
+- **Working**: BUY `LIMIT`, price = trigger price plus `entry_buffer_pct`, rounded up to the tick (`entry_limit`). All or nothing (`FOK`), so the exits never protect a partial fill. Binance's docs accept `FOK` on an OPOCO working order (issue #3), and a signed Testnet order confirmed it on 2026-12-25 (#30).
 - **Pending**: SELL OCO, above = `LIMIT_MAKER` take-profit, below = `STOP_LOSS` (market trigger). The pending quantity is what the buy actually received after commission, rounded to the step (OPOCO does this; no manual `pendingQuantity`).
 - `trader-risk` blocks an entry on any Pair whose `exchangeInfo` shows `opoAllowed: false`. It never falls back to an entry without exchange-side exits.
 - `portfolio.json` records the net base quantity actually held, so exits and Flatten orders match the real balance. A Flatten sells it rounded down to the step; any remainder below one step cannot be sold and stays in the record.
@@ -614,6 +614,6 @@ House Clerk periodic transaction reports, filtered to crypto mentions and the Pr
 ## Open checks before live trading
 
 1. Sign in to the official Binance MCP once, read `tools/list`, and confirm an order-list tool that can send the OPOCO Order List. Blocks live trading until done.
-2. Binance accepts `FOK` on the OPOCO working order: yes from the API docs (issue #3). Confirm it with a signed Testnet order (#30).
+2. Binance accepts `FOK` on the OPOCO working order: yes, from the API docs (issue #3) and a signed Testnet order on 2026-12-25 (issue #30). The same run showed that when an exit leg is refused after the entry fills, both exits end `REJECTED`, the Order List still reads `ALL_DONE`, and the Coin is held with no stop: live trading must check that both exits are `NEW`. What the pack does then is issue #31.
 3. The account's actual Spot fee rate is 0.10% maker / 0.10% taker: read by the trader from their account on 2026-12-24 (issue #18). The `taker_fee_pct` / `maker_fee_pct` defaults already match; check again if the fee tier changes. Paying fees in BNB must stay off: Net Risk assumes the entry fee comes out of the Coin bought.
 4. The trader confirmed that no entry applies to them on Binance's [List of Prohibited Countries](https://www.binance.com/en/legal/list-of-prohibited-countries) (updated 5 January 2026, read 2026-12-24, issue #18). Binance can change the list without notice, so read it again just before going live.
